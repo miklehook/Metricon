@@ -13,6 +13,7 @@ type CompletionPayload = {
 };
 
 type DashboardAnalysis = {
+  viewMode: "chart" | "text";
   title: string;
   summary: string;
   metrics: Array<{ label: string; value: string; change: string; direction: "up" | "down" | "neutral" }>;
@@ -41,7 +42,8 @@ async function readProviderJson(response: Response) {
 function isDashboardAnalysis(value: unknown): value is DashboardAnalysis {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<DashboardAnalysis>;
-  return typeof item.title === "string" && typeof item.summary === "string"
+  return (item.viewMode === "chart" || item.viewMode === "text")
+    && typeof item.title === "string" && typeof item.summary === "string"
     && Array.isArray(item.metrics) && Array.isArray(item.insights) && Array.isArray(item.followUps)
     && Boolean(item.chart) && Array.isArray(item.chart?.labels) && Array.isArray(item.chart?.series);
 }
@@ -56,7 +58,7 @@ export async function POST(request: Request) {
     if (!apiKey) return Response.json({ error: "Groq API key не настроен" }, { status: 503 });
 
     const columns = Object.keys(rows[0] || {});
-    const systemPrompt = `Ты — продуктовый аналитик. Верни только валидный JSON-объект без markdown. Не выдумывай факты. Ответ должен строго иметь такую структуру: {"title":"string","summary":"string","metrics":[{"label":"string","value":"string","change":"string","direction":"up|down|neutral"}],"chart":{"title":"string","type":"bar|line","labels":["string"],"series":[0]},"insights":[{"title":"string","description":"string","priority":"high|medium|low"}],"followUps":["string"]}. Ограничения: не более 4 metrics, 12 точек chart, 4 insights и 3 followUps; labels и series одинаковой длины. Все тексты на русском языке.`;
+    const systemPrompt = `Ты — продуктовый аналитик. Верни только валидный JSON-объект без markdown. Не выдумывай факты. Ответ должен строго иметь такую структуру: {"viewMode":"chart|text","title":"string","summary":"string","metrics":[{"label":"string","value":"string","change":"string","direction":"up|down|neutral"}],"chart":{"title":"string","type":"bar|line","labels":["string"],"series":[0]},"insights":[{"title":"string","description":"string","priority":"high|medium|low"}],"followUps":["string"]}. Выбери viewMode=chart для динамики, сравнений, рейтингов и числовых вопросов; viewMode=text для объяснений, причин, рекомендаций и резюме. Даже для text заполни chart релевантными данными, чтобы пользователь мог переключить формат. Ограничения: не более 4 metrics, 12 точек chart, 4 insights и 3 followUps; labels и series одинаковой длины. Все тексты на русском языке.`;
     const userPrompt = `Проанализируй таблицу и подготовь дашборд.\nИсточник: ${body.sourceName || "Таблица"}\nВопрос: ${body.question || "Что самое важное в этих данных?"}\nКолонки: ${columns.join(", ")}\nСтроки JSON: ${JSON.stringify(rows)}`;
 
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {

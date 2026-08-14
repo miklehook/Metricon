@@ -13,6 +13,7 @@ declare global {
 }
 
 type Analysis = {
+  viewMode: "chart" | "text";
   title: string;
   summary: string;
   metrics: Array<{ label: string; value: string; change: string; direction: "up" | "down" | "neutral" }>;
@@ -29,6 +30,7 @@ const demoRows: DataRow[] = [
 ];
 
 const demoAnalysis: Analysis = {
+  viewMode: "chart",
   title: "Картина бизнеса за 8 месяцев",
   summary: "Выручка растёт быстрее числа заказов — качество продаж улучшается.",
   metrics: [
@@ -59,6 +61,7 @@ function localAnalysis(rows: DataRow[], name: string): Analysis {
   const average = values.length ? total / values.length : 0;
   const chartRows = rows.slice(0, 12);
   return {
+    viewMode: "chart",
     title: `Обзор данных · ${name}`,
     summary: `Загружено ${rows.length} строк и ${columns.length} колонок. Задайте вопрос — AI найдёт закономерности и подготовит выводы.`,
     metrics: [
@@ -112,13 +115,14 @@ export default function DataPilot() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"overview" | "data">("overview");
+  const [displayMode, setDisplayMode] = useState<"chart" | "text">(demoAnalysis.viewMode);
   const maxValue = useMemo(() => Math.max(...analysis.chart.series.map((value) => Math.abs(value)), 1), [analysis]);
   const columns = Object.keys(rows[0] || {}).slice(0, 8);
 
   const acceptRows = (nextRows: DataRow[], name: string) => {
     if (!nextRows.length) throw new Error("Файл не содержит строк с данными");
     const limited = nextRows.slice(0, 5000);
-    setRows(limited); setSourceName(name); setAnalysis(localAnalysis(limited, name));
+    setRows(limited); setSourceName(name); setAnalysis(localAnalysis(limited, name)); setDisplayMode("chart");
     setModal(null); setTab("overview"); setError("");
   };
 
@@ -157,7 +161,9 @@ export default function DataPilot() {
       const response = await fetch("/api/analyze", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: prompt, sourceName, rows }) });
       const result = await readApiResponse(response);
       if (!response.ok) throw new Error(result.error || "AI‑анализ недоступен");
-      setAnalysis(result); setTab("overview");
+      setAnalysis(result);
+      setDisplayMode(result.viewMode === "text" ? "text" : "chart");
+      setTab("overview");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось выполнить анализ"); }
     finally { setLoading(false); }
   };
@@ -183,7 +189,7 @@ export default function DataPilot() {
 
         {tab === "overview" ? <>
           <section className="hero-card compact-hero">
-            <div><p className="hero-kicker">СПРОСИТЕ ДАННЫЕ</p><h2>От таблицы<br />к ясному решению</h2><p>{analysis.summary}</p></div>
+            <div><p className="hero-kicker">СПРОСИТЕ ДАННЫЕ</p><h2>От таблицы<br />к ясному решению</h2><p>Задайте вопрос — Metricon сам выберет диаграмму или текстовый ответ.</p></div>
             <div className="prompt-card">
               <label htmlFor="question">Что вы хотите узнать?</label>
               <textarea id="question" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Например: почему снизилась прибыль в июле?" />
@@ -193,29 +199,26 @@ export default function DataPilot() {
 
           {error && <div className="error-banner"><b>Не получилось:</b> {error}<button onClick={() => setError("")}>×</button></div>}
 
-          <section className="section-heading">
-            <div><p className="eyebrow">{sourceName.toUpperCase()}</p><h2>{analysis.title}</h2></div>
-            <span className="live-pill"><i /> Данные актуальны</span>
-          </section>
+          <article className={`answer-widget ${displayMode}`}>
+            <header className="answer-widget-head">
+              <div><p className="eyebrow">✦ AI-ОТВЕТ · {sourceName.toUpperCase()}</p><h2>{displayMode === "chart" ? analysis.chart.title : analysis.title}</h2></div>
+              <div className="answer-modes" role="group" aria-label="Формат ответа">
+                <button className={displayMode === "chart" ? "active" : ""} onClick={() => setDisplayMode("chart")} aria-pressed={displayMode === "chart"}>Диаграмма</button>
+                <button className={displayMode === "text" ? "active" : ""} onClick={() => setDisplayMode("text")} aria-pressed={displayMode === "text"}>Текст</button>
+              </div>
+            </header>
 
-          <section className="kpi-grid">
-            {analysis.metrics.map((metric) => <article key={metric.label}><span>{metric.label}</span><strong>{metric.value}</strong><em className={metric.direction}>{metric.direction === "up" ? "↑ " : metric.direction === "down" ? "↓ " : ""}{metric.change}</em></article>)}
-          </section>
-
-          <section className="dashboard-grid">
-            <article className="chart-card">
-              <div className="card-title"><div><small>ВИЗУАЛИЗАЦИЯ</small><h3>{analysis.chart.title}</h3></div><b>{analysis.chart.type === "bar" ? "Столбцы" : "Линия"}</b></div>
-              <div className={`bars ${analysis.chart.type === "line" ? "line-bars" : ""}`} aria-label={analysis.chart.title}>
+            {displayMode === "chart" ? <>
+              <div className={`widget-bars ${analysis.chart.type === "line" ? "line-bars" : ""}`} aria-label={analysis.chart.title}>
                 {analysis.chart.series.map((value, index) => <div className="bar-slot" key={`${analysis.chart.labels[index]}-${index}`}><div className="bar-value">{compact(value)}</div><div className="bar" style={{ height: `${Math.max(7, Math.abs(value) / maxValue * 84)}%` }} /><span>{analysis.chart.labels[index]}</span></div>)}
               </div>
-            </article>
-            <article className="insight-card">
-              <div className="ai-label"><span>✦</span> AI-вывод</div>
-              <h3>{analysis.insights[0]?.title || "Данные готовы"}</h3>
-              <p>{analysis.insights[0]?.description || analysis.summary}</p>
-              {analysis.insights.slice(1, 3).map((insight) => <div className="mini-insight" key={insight.title}><i className={insight.priority} /><span><b>{insight.title}</b><small>{insight.description}</small></span></div>)}
-            </article>
-          </section>
+              <p className="widget-caption">{analysis.summary}</p>
+            </> : <div className="text-answer">
+              <p className="text-lead">{analysis.summary}</p>
+              <div className="text-insights">{analysis.insights.slice(0, 4).map((insight) => <section key={insight.title}><i className={insight.priority} /><div><h3>{insight.title}</h3><p>{insight.description}</p></div></section>)}</div>
+              <div className="metric-line">{analysis.metrics.slice(0, 4).map((metric) => <span key={metric.label}><small>{metric.label}</small><b>{metric.value}</b></span>)}</div>
+            </div>}
+          </article>
 
           <section className="followups"><span>Продолжить анализ:</span>{analysis.followUps.map((item) => <button key={item} onClick={() => runAnalysis(item)}>{item}</button>)}</section>
         </> : <section className="data-view">
