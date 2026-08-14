@@ -21,7 +21,13 @@ type ChartSpec = {
   reason: string;
 };
 
+type AnalysisIntent = "overview" | "trend" | "comparison" | "composition" | "anomaly" | "drivers" | "correlation" | "distribution" | "forecast" | "recommendation" | "data_quality";
+
 type Analysis = {
+  intent: AnalysisIntent;
+  confidence: "high" | "medium" | "low";
+  usedColumns: string[];
+  limitations: string[];
   viewMode: "chart" | "text";
   title: string;
   summary: string;
@@ -39,6 +45,10 @@ const demoRows: DataRow[] = [
 ];
 
 const demoAnalysis: Analysis = {
+  intent: "trend",
+  confidence: "high",
+  usedColumns: ["Месяц", "Выручка", "Заказы"],
+  limitations: [],
   viewMode: "chart",
   title: "Картина бизнеса за 8 месяцев",
   summary: "Выручка растёт быстрее числа заказов — качество продаж улучшается.",
@@ -66,6 +76,14 @@ const demoAnalysis: Analysis = {
 function compact(value: number) {
   return new Intl.NumberFormat("ru-RU", { notation: Math.abs(value) >= 10_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(value);
 }
+
+const intentLabels: Record<AnalysisIntent, string> = {
+  overview: "Общий обзор", trend: "Динамика", comparison: "Сравнение", composition: "Структура",
+  anomaly: "Аномалии", drivers: "Факторы", correlation: "Связи", distribution: "Распределение",
+  forecast: "Прогноз", recommendation: "Рекомендации", data_quality: "Качество данных",
+};
+
+const confidenceLabels = { high: "Высокая уверенность", medium: "Средняя уверенность", low: "Предварительный вывод" } as const;
 
 const chartColors = ["#1f6f4a", "#b7d86a", "#e4ae62", "#6e9ec7", "#9a78ba", "#d97963"];
 
@@ -233,7 +251,11 @@ function localAnalysis(rows: DataRow[], name: string): Analysis {
   const average = values.length ? total / values.length : 0;
   const chartRows = rows.slice(0, 12);
   return {
-    viewMode: "chart",
+    intent: "overview",
+    confidence: rows.length >= 10 ? "high" : "medium",
+    usedColumns: [categorical, ...numeric.slice(0, 3)].filter(Boolean),
+    limitations: numeric.length ? [] : ["В таблице не найдены числовые показатели для содержательной визуализации."],
+    viewMode: numeric.length ? "chart" : "text",
     title: `Обзор данных · ${name}`,
     summary: `Загружено ${rows.length} строк и ${columns.length} колонок. Задайте вопрос — AI найдёт закономерности и подготовит выводы.`,
     metrics: [
@@ -242,14 +264,14 @@ function localAnalysis(rows: DataRow[], name: string): Analysis {
       { label: measure ? `Сумма · ${measure}` : "Заполненность", value: measure ? compact(total) : "100%", change: "По выборке", direction: "up" },
       { label: measure ? `Среднее · ${measure}` : "Источник", value: measure ? compact(average) : name, change: "Авторасчёт", direction: "neutral" },
     ],
-    charts: [{
+    charts: numeric.length ? [{
       title: measure ? `${measure} по ${categorical}` : "Распределение строк",
       type: "bar",
       labels: chartRows.map((row, index) => String(row[categorical] ?? index + 1).slice(0, 14)),
       datasets: [{ label: measure || "Строки", values: measure ? chartRows.map((row) => Number(row[measure]) || 0) : chartRows.map((_, index) => index + 1) }],
       xValues: [],
       reason: "Столбцы подходят для первичного сравнения категорий.",
-    }],
+    }] : [],
     insights: [{ title: "Данные готовы к анализу", description: `Metricon распознал ${numeric.length} числовых показателя. Уточните бизнес‑вопрос в поле выше.`, priority: "medium" }],
     followUps: ["Что изменилось сильнее всего?", "Найди аномалии и риски", "Сделай краткое резюме для руководителя"],
   };
@@ -295,7 +317,8 @@ export default function DataPilot() {
   const acceptRows = (nextRows: DataRow[], name: string) => {
     if (!nextRows.length) throw new Error("Файл не содержит строк с данными");
     const limited = nextRows.slice(0, 5000);
-    setRows(limited); setSourceName(name); setAnalysis(localAnalysis(limited, name)); setDisplayMode("chart");
+    const preview = localAnalysis(limited, name);
+    setRows(limited); setSourceName(name); setAnalysis(preview); setDisplayMode(preview.viewMode);
     setModal(null); setTab("overview"); setError("");
   };
 
@@ -374,11 +397,11 @@ export default function DataPilot() {
 
           <article className={`answer-widget ${displayMode}`}>
             <header className="answer-widget-head">
-              <div><p className="eyebrow">✦ AI-ОТВЕТ · {sourceName.toUpperCase()}</p><h2>{displayMode === "chart" ? (analysis.charts.length > 1 ? `${analysis.charts.length} диаграммы по запросу` : analysis.charts[0]?.title || analysis.title) : analysis.title}</h2></div>
-              <div className="answer-modes" role="group" aria-label="Формат ответа">
+              <div><p className="eyebrow">✦ {intentLabels[analysis.intent]} · {sourceName.toUpperCase()}</p><h2>{displayMode === "chart" ? (analysis.charts.length > 1 ? `${analysis.charts.length} диаграммы по запросу` : analysis.charts[0]?.title || analysis.title) : analysis.title}</h2></div>
+              <div className="answer-controls"><span className={`confidence-pill ${analysis.confidence}`}>{confidenceLabels[analysis.confidence]}</span><div className="answer-modes" role="group" aria-label="Формат ответа">
                 <button className={displayMode === "chart" ? "active" : ""} onClick={() => setDisplayMode("chart")} aria-pressed={displayMode === "chart"} disabled={!analysis.charts.length}>Диаграммы{analysis.charts.length > 1 ? ` · ${analysis.charts.length}` : ""}</button>
                 <button className={displayMode === "text" ? "active" : ""} onClick={() => setDisplayMode("text")} aria-pressed={displayMode === "text"}>Текст</button>
-              </div>
+              </div></div>
             </header>
 
             {displayMode === "chart" ? <>
@@ -391,6 +414,7 @@ export default function DataPilot() {
               <div className="text-insights">{analysis.insights.slice(0, 4).map((insight) => <section key={insight.title}><i className={insight.priority} /><div><h3>{insight.title}</h3><p>{insight.description}</p></div></section>)}</div>
               <div className="metric-line">{analysis.metrics.slice(0, 4).map((metric) => <span key={metric.label}><small>{metric.label}</small><b>{metric.value}</b></span>)}</div>
             </div>}
+            <footer className="analysis-audit"><span><b>Использованы поля:</b> {analysis.usedColumns.join(", ") || "не определены"}</span>{analysis.limitations.length > 0 && <div><b>Ограничения:</b><ul>{analysis.limitations.map((item) => <li key={item}>{item}</li>)}</ul></div>}</footer>
           </article>
 
           <section className="followups"><span>Продолжить анализ:</span>{analysis.followUps.map((item) => <button key={item} onClick={() => runAnalysis(item)}>{item}</button>)}</section>

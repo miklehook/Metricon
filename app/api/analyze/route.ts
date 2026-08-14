@@ -1,4 +1,5 @@
 import { chartKnowledgeSources, chartSelectionKnowledge } from "../../../lib/chartKnowledge";
+import { analysisIntents, analysisResponseKnowledge } from "../../../lib/analysisKnowledge";
 
 export const runtime = "edge";
 
@@ -15,6 +16,10 @@ type CompletionPayload = {
 };
 
 type DashboardAnalysis = {
+  intent: typeof analysisIntents[number];
+  confidence: "high" | "medium" | "low";
+  usedColumns: string[];
+  limitations: string[];
   viewMode: "chart" | "text";
   title: string;
   summary: string;
@@ -51,7 +56,10 @@ async function readProviderJson(response: Response) {
 function isDashboardAnalysis(value: unknown): value is DashboardAnalysis {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<DashboardAnalysis>;
-  return (item.viewMode === "chart" || item.viewMode === "text")
+  return analysisIntents.includes(item.intent as typeof analysisIntents[number])
+    && (item.confidence === "high" || item.confidence === "medium" || item.confidence === "low")
+    && Array.isArray(item.usedColumns) && Array.isArray(item.limitations)
+    && (item.viewMode === "chart" || item.viewMode === "text")
     && typeof item.title === "string" && typeof item.summary === "string"
     && Array.isArray(item.metrics) && Array.isArray(item.insights) && Array.isArray(item.followUps)
     && Array.isArray(item.charts) && item.charts.length <= 3
@@ -72,13 +80,15 @@ export async function POST(request: Request) {
     if (!apiKey) return Response.json({ error: "Groq API key не настроен" }, { status: 503 });
 
     const columns = Object.keys(rows[0] || {});
-    const systemPrompt = `Ты — агент Metricon и продуктовый аналитик. Используй базу знаний ниже как обязательные правила выбора визуализации. Верни только валидный JSON-объект без markdown и не выдумывай факты.
+    const systemPrompt = `Ты — агент Metricon и продуктовый аналитик. Используй обе базы знаний ниже как обязательные правила анализа и визуализации. Верни только валидный JSON-объект без markdown и не выдумывай факты.
+
+${analysisResponseKnowledge}
 
 ${chartSelectionKnowledge}
 
 Источники правил: ${chartKnowledgeSources.join("; ")}.
 
-Строгая структура ответа: {"viewMode":"chart|text","title":"string","summary":"string","metrics":[{"label":"string","value":"string","change":"string","direction":"up|down|neutral"}],"charts":[{"title":"string","type":"bar|line|area|donut|scatter|histogram","labels":["string"],"datasets":[{"label":"string","values":[0]}],"xValues":[0],"reason":"string"}],"insights":[{"title":"string","description":"string","priority":"high|medium|low"}],"followUps":["string"]}.
+Строгая структура ответа: {"intent":"overview|trend|comparison|composition|anomaly|drivers|correlation|distribution|forecast|recommendation|data_quality","confidence":"high|medium|low","usedColumns":["string"],"limitations":["string"],"viewMode":"chart|text","title":"string","summary":"string","metrics":[{"label":"string","value":"string","change":"string","direction":"up|down|neutral"}],"charts":[{"title":"string","type":"bar|line|area|donut|scatter|histogram","labels":["string"],"datasets":[{"label":"string","values":[0]}],"xValues":[0],"reason":"string"}],"insights":[{"title":"string","description":"string","priority":"high|medium|low"}],"followUps":["string"]}.
 
 Для scatter xValues обязателен и совпадает по длине с values; для остальных типов верни xValues=[]. labels и values каждой серии должны совпадать по длине. Если viewMode=chart, верни 1–3 charts; если содержательной диаграммы нет, выбери viewMode=text и charts=[]. Не более 4 metrics, 4 insights и 3 followUps. Все тексты на русском языке.`;
     const userPrompt = `Проанализируй таблицу и подготовь дашборд.\nИсточник: ${body.sourceName || "Таблица"}\nВопрос: ${body.question || "Что самое важное в этих данных?"}\nКолонки: ${columns.join(", ")}\nСтроки JSON: ${JSON.stringify(rows)}`;
