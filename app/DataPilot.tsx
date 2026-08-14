@@ -92,6 +92,15 @@ function loadSheetJs() {
   });
 }
 
+async function readApiResponse(response: Response) {
+  const raw = await response.text();
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error(`Сервис временно недоступен (код ${response.status || 500})`);
+  }
+}
+
 export default function DataPilot() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<DataRow[]>(demoRows);
@@ -133,7 +142,7 @@ export default function DataPilot() {
     setLoading(true); setError("");
     try {
       const response = await fetch("/api/sheets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: sheetUrl }) });
-      const result = await response.json();
+      const result = await readApiResponse(response);
       if (!response.ok) throw new Error(result.error || "Не удалось загрузить таблицу");
       acceptRows(result.rows, result.sourceName);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось загрузить таблицу"); }
@@ -146,7 +155,7 @@ export default function DataPilot() {
     setQuestion(prompt); setLoading(true); setError("");
     try {
       const response = await fetch("/api/analyze", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: prompt, sourceName, rows }) });
-      const result = await response.json();
+      const result = await readApiResponse(response);
       if (!response.ok) throw new Error(result.error || "AI‑анализ недоступен");
       setAnalysis(result); setTab("overview");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось выполнить анализ"); }
