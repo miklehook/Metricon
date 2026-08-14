@@ -32,9 +32,9 @@ async function readProviderJson(response: Response) {
     payload = JSON.parse(raw) as CompletionPayload;
   } catch {
     const detail = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
-    throw new Error(detail || `DeepSeek вернул некорректный ответ (${response.status || 502})`);
+    throw new Error(detail || `Groq вернул некорректный ответ (${response.status || 502})`);
   }
-  if (!response.ok) throw new Error(providerError(payload, `DeepSeek вернул ошибку ${response.status}`));
+  if (!response.ok) throw new Error(providerError(payload, `Groq вернул ошибку ${response.status}`));
   return payload;
 }
 
@@ -52,14 +52,14 @@ export async function POST(request: Request) {
     const rows = body.rows?.slice(0, 250) || [];
     if (!rows.length) return Response.json({ error: "Сначала загрузите данные" }, { status: 400 });
 
-    const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
-    if (!apiKey) return Response.json({ error: "DeepSeek API key не настроен" }, { status: 503 });
+    const apiKey = process.env.GROQ_API_KEY?.trim();
+    if (!apiKey) return Response.json({ error: "Groq API key не настроен" }, { status: 503 });
 
     const columns = Object.keys(rows[0] || {});
     const systemPrompt = `Ты — продуктовый аналитик. Верни только валидный JSON-объект без markdown. Не выдумывай факты. Ответ должен строго иметь такую структуру: {"title":"string","summary":"string","metrics":[{"label":"string","value":"string","change":"string","direction":"up|down|neutral"}],"chart":{"title":"string","type":"bar|line","labels":["string"],"series":[0]},"insights":[{"title":"string","description":"string","priority":"high|medium|low"}],"followUps":["string"]}. Ограничения: не более 4 metrics, 12 точек chart, 4 insights и 3 followUps; labels и series одинаковой длины. Все тексты на русском языке.`;
     const userPrompt = `Проанализируй таблицу и подготовь дашборд.\nИсточник: ${body.sourceName || "Таблица"}\nВопрос: ${body.question || "Что самое важное в этих данных?"}\nКолонки: ${columns.join(", ")}\nСтроки JSON: ${JSON.stringify(rows)}`;
 
-    const response = await fetch("https://api.deepseek.com/chat/completions", {
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
         accept: "application/json",
@@ -67,13 +67,13 @@ export async function POST(request: Request) {
         "content-type": "application/json",
       },
       body: JSON.stringify({
-        model: process.env.DEEPSEEK_MODEL || "deepseek-v4-flash",
+        model: process.env.GROQ_MODEL || "qwen/qwen3.6-27b",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
         ],
         response_format: { type: "json_object" },
-        thinking: { type: "disabled" },
+        reasoning_effort: "none",
         temperature: 0.2,
         max_tokens: 2200,
         stream: false,
@@ -82,9 +82,9 @@ export async function POST(request: Request) {
 
     const payload = await readProviderJson(response);
     const content = payload.choices?.[0]?.message?.content;
-    if (!content) throw new Error("DeepSeek вернул пустой ответ");
+    if (!content) throw new Error("Groq вернул пустой ответ");
     const analysis = JSON.parse(content) as unknown;
-    if (!isDashboardAnalysis(analysis)) throw new Error("DeepSeek вернул неполную структуру дашборда");
+    if (!isDashboardAnalysis(analysis)) throw new Error("Groq вернул неполную структуру дашборда");
     return Response.json(analysis);
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Не удалось выполнить анализ" }, { status: 500 });

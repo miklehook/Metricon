@@ -172,7 +172,7 @@ export default function DataPilot() {
           <button className="nav-item" onClick={() => setModal("source")}><span>＋</span> Источник</button>
         </nav>
         <div className="source-mini"><small>ТЕКУЩИЙ ИСТОЧНИК</small><strong>{sourceName}</strong><span>{rows.length.toLocaleString("ru-RU")} строк</span></div>
-        <div className="sidebar-foot"><span className="status-dot" /> DeepSeek API</div>
+        <div className="sidebar-foot"><span className="status-dot" /> Groq · Qwen</div>
       </aside>
 
       <section className="workspace">
