@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { parseCsv, type DataRow } from "../lib/csv";
 
 declare global {
@@ -12,12 +12,21 @@ declare global {
   }
 }
 
+type ChartSpec = {
+  title: string;
+  type: "bar" | "line" | "area" | "donut" | "scatter" | "histogram";
+  labels: string[];
+  datasets: Array<{ label: string; values: number[] }>;
+  xValues: number[];
+  reason: string;
+};
+
 type Analysis = {
   viewMode: "chart" | "text";
   title: string;
   summary: string;
   metrics: Array<{ label: string; value: string; change: string; direction: "up" | "down" | "neutral" }>;
-  chart: { title: string; type: "bar" | "line"; labels: string[]; series: number[] };
+  charts: ChartSpec[];
   insights: Array<{ title: string; description: string; priority: "high" | "medium" | "low" }>;
   followUps: string[];
 };
@@ -39,7 +48,14 @@ const demoAnalysis: Analysis = {
     { label: "Средний чек", value: "₽6 731", change: "+5,1%", direction: "up" },
     { label: "Строк в анализе", value: "8", change: "Демо", direction: "neutral" },
   ],
-  chart: { title: "Выручка по месяцам, млн ₽", type: "bar", labels: demoRows.map((row) => String(row.Месяц)), series: demoRows.map((row) => Number(row.Выручка)) },
+  charts: [{
+    title: "Выручка по месяцам, млн ₽",
+    type: "line",
+    labels: demoRows.map((row) => String(row.Месяц)),
+    datasets: [{ label: "Выручка, млн ₽", values: demoRows.map((row) => Number(row.Выручка)) }],
+    xValues: [],
+    reason: "Линейная диаграмма показывает динамику показателя во времени.",
+  }],
   insights: [
     { title: "Рост ускорился в августе", description: "Выручка достигла максимума периода — 12,4 млн ₽. Это на 35% выше июля.", priority: "high" },
     { title: "Заказы растут устойчиво", description: "Объём заказов увеличился более чем вдвое относительно января.", priority: "medium" },
@@ -49,6 +65,162 @@ const demoAnalysis: Analysis = {
 
 function compact(value: number) {
   return new Intl.NumberFormat("ru-RU", { notation: Math.abs(value) >= 10_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(value);
+}
+
+const chartColors = ["#1f6f4a", "#b7d86a", "#e4ae62", "#6e9ec7", "#9a78ba", "#d97963"];
+
+function ChartCanvas({ chart }: { chart: ChartSpec }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const draw = () => {
+      const width = Math.max(canvas.clientWidth, 280);
+      const height = 250;
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = width * ratio;
+      canvas.height = height * ratio;
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.clearRect(0, 0, width, height);
+      context.font = "10px Arial";
+      context.lineCap = "round";
+      context.lineJoin = "round";
+
+      if (chart.type === "donut") {
+        const values = chart.datasets[0]?.values || [];
+        const slices = values.map((value, index) => ({ value: Math.max(0, value), index })).filter((item) => item.value > 0);
+        const total = slices.reduce((sum, item) => sum + item.value, 0) || 1;
+        const centerX = width / 2;
+        const centerY = 116;
+        const radius = Math.min(88, width * 0.24);
+        let angle = -Math.PI / 2;
+        slices.forEach((slice) => {
+          const next = angle + (slice.value / total) * Math.PI * 2;
+          context.beginPath();
+          context.arc(centerX, centerY, radius, angle, next);
+          context.strokeStyle = chartColors[slice.index % chartColors.length];
+          context.lineWidth = 34;
+          context.stroke();
+          angle = next;
+        });
+        context.fillStyle = "#17221d";
+        context.font = "500 21px Georgia";
+        context.textAlign = "center";
+        context.fillText(compact(total), centerX, centerY + 4);
+        context.fillStyle = "#6d7972";
+        context.font = "10px Arial";
+        context.fillText("итого", centerX, centerY + 22);
+        return;
+      }
+
+      const left = 44;
+      const right = 16;
+      const top = 15;
+      const bottom = 38;
+      const plotWidth = width - left - right;
+      const plotHeight = height - top - bottom;
+      const allValues = chart.datasets.flatMap((dataset) => dataset.values).filter(Number.isFinite);
+      const minimum = Math.min(0, ...allValues);
+      const maximum = Math.max(0, ...allValues);
+      const range = maximum - minimum || 1;
+      const yFor = (value: number) => top + ((maximum - value) / range) * plotHeight;
+
+      context.strokeStyle = "#e5e9e2";
+      context.fillStyle = "#758078";
+      context.lineWidth = 1;
+      context.textAlign = "right";
+      for (let step = 0; step <= 4; step += 1) {
+        const y = top + (plotHeight / 4) * step;
+        const value = maximum - (range / 4) * step;
+        context.beginPath(); context.moveTo(left, y); context.lineTo(width - right, y); context.stroke();
+        context.fillText(compact(value), left - 7, y + 3);
+      }
+
+      if (chart.type === "scatter") {
+        const xValues = chart.xValues.length ? chart.xValues : chart.datasets[0]?.values.map((_, index) => index + 1) || [];
+        const minX = Math.min(...xValues, 0);
+        const maxX = Math.max(...xValues, 1);
+        const xRange = maxX - minX || 1;
+        chart.datasets.forEach((dataset, datasetIndex) => {
+          dataset.values.slice(0, xValues.length).forEach((value, index) => {
+            const x = left + ((xValues[index] - minX) / xRange) * plotWidth;
+            const y = yFor(value);
+            context.beginPath(); context.arc(x, y, 4.5, 0, Math.PI * 2);
+            context.fillStyle = chartColors[datasetIndex % chartColors.length]; context.fill();
+          });
+        });
+        context.fillStyle = "#758078";
+        context.textAlign = "left"; context.fillText(compact(minX), left, height - 13);
+        context.textAlign = "right"; context.fillText(compact(maxX), width - right, height - 13);
+        return;
+      }
+
+      const count = Math.max(chart.labels.length, 1);
+      const labelStep = Math.max(1, Math.ceil(count / 7));
+      context.textAlign = "center";
+      context.fillStyle = "#758078";
+      chart.labels.forEach((label, index) => {
+        if (index % labelStep === 0 || index === count - 1) {
+          const x = left + ((index + 0.5) / count) * plotWidth;
+          context.fillText(String(label).slice(0, 12), x, height - 13);
+        }
+      });
+
+      if (chart.type === "bar" || chart.type === "histogram") {
+        const groupWidth = plotWidth / count;
+        const gap = chart.type === "histogram" ? 1 : Math.max(3, groupWidth * 0.12);
+        const seriesCount = Math.max(chart.datasets.length, 1);
+        const barWidth = Math.max(2, (groupWidth - gap * 2) / seriesCount);
+        const zeroY = yFor(0);
+        chart.datasets.forEach((dataset, datasetIndex) => {
+          dataset.values.slice(0, count).forEach((value, index) => {
+            const x = left + index * groupWidth + gap + datasetIndex * barWidth;
+            const valueY = yFor(value);
+            context.fillStyle = chartColors[datasetIndex % chartColors.length];
+            context.fillRect(x, Math.min(valueY, zeroY), Math.max(1, barWidth - 2), Math.max(1, Math.abs(zeroY - valueY)));
+          });
+        });
+        return;
+      }
+
+      const xFor = (index: number) => left + (count === 1 ? plotWidth / 2 : (index / (count - 1)) * plotWidth);
+      chart.datasets.forEach((dataset, datasetIndex) => {
+        const values = dataset.values.slice(0, count);
+        if (!values.length) return;
+        const color = chartColors[datasetIndex % chartColors.length];
+        if (chart.type === "area") {
+          context.beginPath();
+          context.moveTo(xFor(0), yFor(0));
+          values.forEach((value, index) => context.lineTo(xFor(index), yFor(value)));
+          context.lineTo(xFor(values.length - 1), yFor(0));
+          context.closePath();
+          context.globalAlpha = 0.18; context.fillStyle = color; context.fill(); context.globalAlpha = 1;
+        }
+        context.beginPath();
+        values.forEach((value, index) => index === 0 ? context.moveTo(xFor(index), yFor(value)) : context.lineTo(xFor(index), yFor(value)));
+        context.strokeStyle = color; context.lineWidth = 2.5; context.stroke();
+        values.forEach((value, index) => {
+          context.beginPath(); context.arc(xFor(index), yFor(value), 3.2, 0, Math.PI * 2);
+          context.fillStyle = color; context.fill();
+        });
+      });
+    };
+
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [chart]);
+
+  const legend = chart.type === "donut"
+    ? chart.labels.map((label, index) => ({ label, value: chart.datasets[0]?.values[index], color: chartColors[index % chartColors.length] }))
+    : chart.datasets.map((dataset, index) => ({ label: dataset.label, value: undefined, color: chartColors[index % chartColors.length] }));
+
+  return <div className="chart-canvas-wrap"><canvas ref={canvasRef} role="img" aria-label={chart.title} /><div className="chart-legend">{legend.map((item) => <span key={item.label}><i style={{ background: item.color }} />{item.label}{item.value !== undefined ? ` · ${compact(item.value)}` : ""}</span>)}</div></div>;
 }
 
 function localAnalysis(rows: DataRow[], name: string): Analysis {
@@ -70,12 +242,14 @@ function localAnalysis(rows: DataRow[], name: string): Analysis {
       { label: measure ? `Сумма · ${measure}` : "Заполненность", value: measure ? compact(total) : "100%", change: "По выборке", direction: "up" },
       { label: measure ? `Среднее · ${measure}` : "Источник", value: measure ? compact(average) : name, change: "Авторасчёт", direction: "neutral" },
     ],
-    chart: {
+    charts: [{
       title: measure ? `${measure} по ${categorical}` : "Распределение строк",
       type: "bar",
       labels: chartRows.map((row, index) => String(row[categorical] ?? index + 1).slice(0, 14)),
-      series: measure ? chartRows.map((row) => Number(row[measure]) || 0) : chartRows.map((_, index) => index + 1),
-    },
+      datasets: [{ label: measure || "Строки", values: measure ? chartRows.map((row) => Number(row[measure]) || 0) : chartRows.map((_, index) => index + 1) }],
+      xValues: [],
+      reason: "Столбцы подходят для первичного сравнения категорий.",
+    }],
     insights: [{ title: "Данные готовы к анализу", description: `Metricon распознал ${numeric.length} числовых показателя. Уточните бизнес‑вопрос в поле выше.`, priority: "medium" }],
     followUps: ["Что изменилось сильнее всего?", "Найди аномалии и риски", "Сделай краткое резюме для руководителя"],
   };
@@ -116,7 +290,6 @@ export default function DataPilot() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"overview" | "data">("overview");
   const [displayMode, setDisplayMode] = useState<"chart" | "text">(demoAnalysis.viewMode);
-  const maxValue = useMemo(() => Math.max(...analysis.chart.series.map((value) => Math.abs(value)), 1), [analysis]);
   const columns = Object.keys(rows[0] || {}).slice(0, 8);
 
   const acceptRows = (nextRows: DataRow[], name: string) => {
@@ -162,7 +335,7 @@ export default function DataPilot() {
       const result = await readApiResponse(response);
       if (!response.ok) throw new Error(result.error || "AI‑анализ недоступен");
       setAnalysis(result);
-      setDisplayMode(result.viewMode === "text" ? "text" : "chart");
+      setDisplayMode(result.viewMode === "chart" && result.charts?.length ? "chart" : "text");
       setTab("overview");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось выполнить анализ"); }
     finally { setLoading(false); }
@@ -201,16 +374,16 @@ export default function DataPilot() {
 
           <article className={`answer-widget ${displayMode}`}>
             <header className="answer-widget-head">
-              <div><p className="eyebrow">✦ AI-ОТВЕТ · {sourceName.toUpperCase()}</p><h2>{displayMode === "chart" ? analysis.chart.title : analysis.title}</h2></div>
+              <div><p className="eyebrow">✦ AI-ОТВЕТ · {sourceName.toUpperCase()}</p><h2>{displayMode === "chart" ? (analysis.charts.length > 1 ? `${analysis.charts.length} диаграммы по запросу` : analysis.charts[0]?.title || analysis.title) : analysis.title}</h2></div>
               <div className="answer-modes" role="group" aria-label="Формат ответа">
-                <button className={displayMode === "chart" ? "active" : ""} onClick={() => setDisplayMode("chart")} aria-pressed={displayMode === "chart"}>Диаграмма</button>
+                <button className={displayMode === "chart" ? "active" : ""} onClick={() => setDisplayMode("chart")} aria-pressed={displayMode === "chart"} disabled={!analysis.charts.length}>Диаграммы{analysis.charts.length > 1 ? ` · ${analysis.charts.length}` : ""}</button>
                 <button className={displayMode === "text" ? "active" : ""} onClick={() => setDisplayMode("text")} aria-pressed={displayMode === "text"}>Текст</button>
               </div>
             </header>
 
             {displayMode === "chart" ? <>
-              <div className={`widget-bars ${analysis.chart.type === "line" ? "line-bars" : ""}`} aria-label={analysis.chart.title}>
-                {analysis.chart.series.map((value, index) => <div className="bar-slot" key={`${analysis.chart.labels[index]}-${index}`}><div className="bar-value">{compact(value)}</div><div className="bar" style={{ height: `${Math.max(7, Math.abs(value) / maxValue * 84)}%` }} /><span>{analysis.chart.labels[index]}</span></div>)}
+              <div className={`charts-collection ${analysis.charts.length === 1 ? "single" : ""}`}>
+                {analysis.charts.map((chart, index) => <section className="chart-panel" key={`${chart.title}-${index}`}><div className="chart-panel-head"><div><small>{chart.type.toUpperCase()}</small><h3>{chart.title}</h3></div><span>{index + 1}/{analysis.charts.length}</span></div><ChartCanvas chart={chart} /><p className="chart-reason">{chart.reason}</p></section>)}
               </div>
               <p className="widget-caption">{analysis.summary}</p>
             </> : <div className="text-answer">

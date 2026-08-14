@@ -1,3 +1,5 @@
+import { chartKnowledgeSources, chartSelectionKnowledge } from "../../../lib/chartKnowledge";
+
 export const runtime = "edge";
 
 type AnalysisRequest = {
@@ -17,7 +19,14 @@ type DashboardAnalysis = {
   title: string;
   summary: string;
   metrics: Array<{ label: string; value: string; change: string; direction: "up" | "down" | "neutral" }>;
-  chart: { title: string; type: "bar" | "line"; labels: string[]; series: number[] };
+  charts: Array<{
+    title: string;
+    type: "bar" | "line" | "area" | "donut" | "scatter" | "histogram";
+    labels: string[];
+    datasets: Array<{ label: string; values: number[] }>;
+    xValues: number[];
+    reason: string;
+  }>;
   insights: Array<{ title: string; description: string; priority: "high" | "medium" | "low" }>;
   followUps: string[];
 };
@@ -45,7 +54,12 @@ function isDashboardAnalysis(value: unknown): value is DashboardAnalysis {
   return (item.viewMode === "chart" || item.viewMode === "text")
     && typeof item.title === "string" && typeof item.summary === "string"
     && Array.isArray(item.metrics) && Array.isArray(item.insights) && Array.isArray(item.followUps)
-    && Boolean(item.chart) && Array.isArray(item.chart?.labels) && Array.isArray(item.chart?.series);
+    && Array.isArray(item.charts) && item.charts.length <= 3
+    && item.charts.every((chart) => chart && typeof chart.title === "string"
+      && ["bar", "line", "area", "donut", "scatter", "histogram"].includes(chart.type)
+      && Array.isArray(chart.labels) && Array.isArray(chart.datasets) && chart.datasets.length <= 3
+      && chart.datasets.every((dataset) => typeof dataset.label === "string" && Array.isArray(dataset.values))
+      && Array.isArray(chart.xValues) && typeof chart.reason === "string");
 }
 
 export async function POST(request: Request) {
@@ -58,7 +72,15 @@ export async function POST(request: Request) {
     if (!apiKey) return Response.json({ error: "Groq API key не настроен" }, { status: 503 });
 
     const columns = Object.keys(rows[0] || {});
-    const systemPrompt = `Ты — продуктовый аналитик. Верни только валидный JSON-объект без markdown. Не выдумывай факты. Ответ должен строго иметь такую структуру: {"viewMode":"chart|text","title":"string","summary":"string","metrics":[{"label":"string","value":"string","change":"string","direction":"up|down|neutral"}],"chart":{"title":"string","type":"bar|line","labels":["string"],"series":[0]},"insights":[{"title":"string","description":"string","priority":"high|medium|low"}],"followUps":["string"]}. Выбери viewMode=chart для динамики, сравнений, рейтингов и числовых вопросов; viewMode=text для объяснений, причин, рекомендаций и резюме. Даже для text заполни chart релевантными данными, чтобы пользователь мог переключить формат. Ограничения: не более 4 metrics, 12 точек chart, 4 insights и 3 followUps; labels и series одинаковой длины. Все тексты на русском языке.`;
+    const systemPrompt = `Ты — агент Metricon и продуктовый аналитик. Используй базу знаний ниже как обязательные правила выбора визуализации. Верни только валидный JSON-объект без markdown и не выдумывай факты.
+
+${chartSelectionKnowledge}
+
+Источники правил: ${chartKnowledgeSources.join("; ")}.
+
+Строгая структура ответа: {"viewMode":"chart|text","title":"string","summary":"string","metrics":[{"label":"string","value":"string","change":"string","direction":"up|down|neutral"}],"charts":[{"title":"string","type":"bar|line|area|donut|scatter|histogram","labels":["string"],"datasets":[{"label":"string","values":[0]}],"xValues":[0],"reason":"string"}],"insights":[{"title":"string","description":"string","priority":"high|medium|low"}],"followUps":["string"]}.
+
+Для scatter xValues обязателен и совпадает по длине с values; для остальных типов верни xValues=[]. labels и values каждой серии должны совпадать по длине. Если viewMode=chart, верни 1–3 charts; если содержательной диаграммы нет, выбери viewMode=text и charts=[]. Не более 4 metrics, 4 insights и 3 followUps. Все тексты на русском языке.`;
     const userPrompt = `Проанализируй таблицу и подготовь дашборд.\nИсточник: ${body.sourceName || "Таблица"}\nВопрос: ${body.question || "Что самое важное в этих данных?"}\nКолонки: ${columns.join(", ")}\nСтроки JSON: ${JSON.stringify(rows)}`;
 
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
