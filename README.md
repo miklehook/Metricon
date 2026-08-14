@@ -7,7 +7,7 @@ Metricon превращает таблицы в интерактивный ан�
 - загрузка `.xlsx`, `.xls` и `.csv` через веб-форму;
 - импорт Google Sheets по ссылке с доступом «по ссылке»;
 - автоматический локальный обзор данных сразу после загрузки;
-- AI-анализ через GigaChat API и структурированный JSON;
+- AI-анализ через DeepSeek API и структурированный JSON;
 - KPI, графики, выводы и идеи для следующих вопросов;
 - таблица исходных данных и адаптивный интерфейс.
 
@@ -21,12 +21,11 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Добавьте ключ авторизации из проекта GigaChat API в `.env.local`:
+Добавьте DeepSeek API key в `.env.local`:
 
 ```dotenv
-GIGACHAT_CREDENTIALS=your_authorization_key
-GIGACHAT_SCOPE=GIGACHAT_API_PERS
-GIGACHAT_MODEL=GigaChat-2-Max
+DEEPSEEK_API_KEY=your_api_key
+DEEPSEEK_MODEL=deepseek-v4-flash
 ```
 
 Приложение откроется на `http://localhost:3000`.
