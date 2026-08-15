@@ -1,5 +1,38 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Exo 2";
+  src: url("/fonts/exo2-cyrillic.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Exo 2";
+  src: url("/fonts/exo2-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Russo One";
+  src: url("/fonts/russo-one-cyrillic.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Russo One";
+  src: url("/fonts/russo-one-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
   --ink: #eaffff;
   --muted: #75a2ad;
@@ -21,7 +54,8 @@ body {
   margin: 0;
   min-width: 320px;
   color: var(--ink);
-  font-family: "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif;
+  font-family: "Exo 2", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  font-synthesis: none;
   letter-spacing: .018em;
   background:
     radial-gradient(circle at 72% 8%, rgba(0, 186, 216, .12), transparent 30%),
@@ -85,7 +119,7 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 1px
   box-shadow: 0 0 16px var(--cyan);
   animation: sidebar-scan 7s ease-in-out infinite alternate;
 }
-.brand { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.brand { display: flex; align-items: center; gap: 12px; font-family: "Russo One", sans-serif; font-size: 18px; font-weight: 400; letter-spacing: .16em; text-transform: uppercase; }
 .brand-mark {
   width: 36px;
   height: 36px;
@@ -133,7 +167,7 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 1px
   clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
 }
 .source-mini::before { content: ""; position: absolute; top: 0; left: 10px; width: 38%; height: 1px; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
-.source-mini small, .eyebrow, .hero-kicker, .card-title small { color: var(--cyan); font-size: 9px; letter-spacing: .2em; font-weight: 700; text-transform: uppercase; }
+.source-mini small, .eyebrow, .hero-kicker, .card-title small { color: var(--cyan); font-family: "Russo One", sans-serif; font-size: 8px; letter-spacing: .2em; font-weight: 400; text-transform: uppercase; }
 .source-mini strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-mini span { color: var(--muted); font-size: 10px; }
 .sidebar-foot { margin-top: 13px; padding: 15px 5px 3px; border-top: 1px solid rgba(89, 246, 255, .14); color: #769ba5; font-size: 8px; letter-spacing: .13em; display: flex; align-items: center; gap: 9px; }
@@ -143,7 +177,7 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 1px
 .workspace::before { content: "MTR-ANALYTICS / 01"; position: absolute; right: 4vw; top: 9px; color: rgba(89, 246, 255, .3); font-size: 7px; letter-spacing: .25em; }
 .topbar, .section-heading, .card-title { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
 .eyebrow, .hero-kicker { margin: 0 0 8px; }
-h1 { margin: 0; font-size: clamp(24px, 3vw, 31px); font-weight: 500; letter-spacing: .07em; text-transform: uppercase; }
+h1 { margin: 0; font-family: "Russo One", sans-serif; font-size: clamp(22px, 2.7vw, 29px); font-weight: 400; letter-spacing: .055em; text-transform: uppercase; }
 
 .primary-button, .prompt-card button, .modal-submit {
   position: relative;
@@ -151,7 +185,8 @@ h1 { margin: 0; font-size: clamp(24px, 3vw, 31px); font-weight: 500; letter-spac
   color: #dfffff;
   background: linear-gradient(135deg, rgba(0, 219, 231, .16), rgba(0, 116, 159, .07));
   padding: 12px 17px;
-  font-weight: 700;
+  font-family: "Russo One", sans-serif;
+  font-weight: 400;
   font-size: 10px;
   letter-spacing: .08em;
   text-transform: uppercase;
@@ -189,7 +224,7 @@ h1 { margin: 0; font-size: clamp(24px, 3vw, 31px); font-weight: 500; letter-spac
     repeating-linear-gradient(0deg, transparent 0 7px, rgba(89, 246, 255, .018) 7px 8px);
 }
 .hero-card::after { content: ""; position: absolute; z-index: -1; width: 290px; height: 290px; right: -92px; top: -154px; border: 1px solid rgba(89, 246, 255, .34); border-radius: 50%; box-shadow: 0 0 26px rgba(89, 246, 255, .13), inset 0 0 26px rgba(89, 246, 255, .08); }
-.hero-card h2 { max-width: 620px; margin: 0 0 15px; font-size: clamp(31px, 4vw, 45px); line-height: 1.03; font-weight: 400; letter-spacing: .045em; text-transform: uppercase; text-shadow: 0 0 22px rgba(89, 246, 255, .18); }
+.hero-card h2 { max-width: 620px; margin: 0 0 15px; font-family: "Russo One", sans-serif; font-size: clamp(29px, 3.7vw, 42px); line-height: 1.08; font-weight: 400; letter-spacing: .035em; text-transform: uppercase; text-shadow: 0 0 22px rgba(89, 246, 255, .18); }
 .hero-card p:not(.hero-kicker) { max-width: 500px; margin: 0; color: #8fb4bd; line-height: 1.55; }
 .compact-hero { grid-template-columns: .82fr 1.18fr; }
 
@@ -203,7 +238,7 @@ h1 { margin: 0; font-size: clamp(24px, 3vw, 31px); font-weight: 500; letter-spac
   clip-path: polygon(11px 0, 100% 0, 100% calc(100% - 11px), calc(100% - 11px) 100%, 0 100%, 0 11px);
 }
 .prompt-card::before { content: ""; position: absolute; top: 0; left: 11px; width: 80px; height: 1px; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
-.prompt-card label { display: block; margin-bottom: 9px; color: #b8e5e9; font-weight: 700; font-size: 11px; letter-spacing: .09em; text-transform: uppercase; }
+.prompt-card label { display: block; margin-bottom: 9px; color: #b8e5e9; font-family: "Russo One", sans-serif; font-weight: 400; font-size: 10px; letter-spacing: .09em; text-transform: uppercase; }
 .prompt-card textarea { width: 100%; min-height: 88px; padding: 13px; resize: vertical; border: 1px solid rgba(89, 246, 255, .18); border-radius: 0; color: var(--ink); background: rgba(0, 8, 13, .64); outline: none; }
 .prompt-card textarea::placeholder, .url-field input::placeholder { color: #486874; }
 .prompt-card textarea:focus, .url-field input:focus { border-color: var(--cyan); box-shadow: inset 0 0 16px rgba(89, 246, 255, .06), 0 0 12px rgba(89, 246, 255, .08); }
@@ -228,7 +263,7 @@ h1 { margin: 0; font-size: clamp(24px, 3vw, 31px); font-weight: 500; letter-spac
 .answer-widget::before { content: ""; position: absolute; top: 0; left: 14px; width: 22%; height: 1px; background: linear-gradient(90deg, var(--cyan), transparent); box-shadow: 0 0 9px var(--cyan); }
 .answer-widget::after { content: "LIVE ANALYSIS"; position: absolute; right: 26px; bottom: 10px; color: rgba(89, 246, 255, .17); font-size: 7px; letter-spacing: .24em; }
 .answer-widget-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
-.answer-widget-head h2 { margin: 0; font-size: clamp(22px, 2.6vw, 29px); line-height: 1.15; font-weight: 400; letter-spacing: .035em; }
+.answer-widget-head h2 { margin: 0; font-family: "Russo One", sans-serif; font-size: clamp(19px, 2.2vw, 25px); line-height: 1.25; font-weight: 400; letter-spacing: .025em; }
 .answer-controls { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 .confidence-pill { padding: 7px 10px; color: #92ffff; background: rgba(0, 219, 231, .08); border: 1px solid rgba(89, 246, 255, .24); font-size: 8px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
 .confidence-pill.medium { color: #ffc888; background: rgba(255, 159, 67, .08); border-color: rgba(255, 159, 67, .3); }
@@ -256,7 +291,7 @@ h1 { margin: 0; font-size: clamp(24px, 3vw, 31px); font-weight: 500; letter-spac
 .chart-panel::before { content: ""; position: absolute; left: 9px; top: 0; width: 58px; height: 1px; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
 .chart-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; }
 .chart-panel-head small { color: var(--cyan); font-size: 8px; letter-spacing: .17em; font-weight: 700; }
-.chart-panel-head h3 { margin: 5px 0 0; font-size: 14px; font-weight: 600; }
+.chart-panel-head h3 { margin: 5px 0 0; font-family: "Russo One", sans-serif; font-size: 12px; line-height: 1.35; font-weight: 400; }
 .chart-panel-head > span { color: #547681; font-size: 8px; letter-spacing: .12em; }
 .chart-canvas-wrap { margin-top: 10px; }
 .chart-canvas-wrap canvas { display: block; width: 100%; height: 250px; }
@@ -273,12 +308,12 @@ h1 { margin: 0; font-size: clamp(24px, 3vw, 31px); font-weight: 500; letter-spac
 .text-insights i { width: 13px; height: 2px; margin-top: 7px; background: var(--cyan); box-shadow: 0 0 7px var(--cyan); flex: 0 0 auto; }
 .text-insights i.high { background: var(--amber); box-shadow: 0 0 7px var(--amber); }
 .text-insights i.low { background: #617d85; box-shadow: none; }
-.text-insights h3 { margin: 0 0 6px; font-size: 13px; }
+.text-insights h3 { margin: 0 0 6px; font-family: "Russo One", sans-serif; font-size: 11px; font-weight: 400; }
 .text-insights p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .metric-line { margin-top: 25px; padding: 16px 18px; display: flex; flex-wrap: wrap; gap: 24px; background: rgba(0, 219, 231, .035); border: 1px solid rgba(89, 246, 255, .11); }
 .metric-line span { min-width: 120px; display: grid; gap: 4px; }
 .metric-line small { color: var(--muted); font-size: 8px; letter-spacing: .08em; text-transform: uppercase; }
-.metric-line b { color: #dfffff; font-size: 18px; font-weight: 500; text-shadow: 0 0 12px rgba(89, 246, 255, .14); }
+.metric-line b { color: #dfffff; font-family: "Russo One", sans-serif; font-size: 16px; font-weight: 400; text-shadow: 0 0 12px rgba(89, 246, 255, .14); }
 .analysis-audit { margin-top: 21px; padding: 14px 90px 4px 0; display: grid; gap: 9px; border-top: 1px solid rgba(89, 246, 255, .12); color: #628993; font-size: 9px; line-height: 1.5; letter-spacing: .04em; }
 .analysis-audit b { color: #8fbac2; }
 .analysis-audit ul { margin: 5px 0 0; padding-left: 17px; }
@@ -290,7 +325,7 @@ h1 { margin: 0; font-size: clamp(24px, 3vw, 31px); font-weight: 500; letter-spac
 
 .data-view { margin-top: 29px; }
 .data-view-head { margin-bottom: 16px; display: flex; justify-content: space-between; align-items: end; }
-.data-view-head h2 { margin: 0; font-size: 27px; font-weight: 400; letter-spacing: .04em; }
+.data-view-head h2 { margin: 0; font-family: "Russo One", sans-serif; font-size: 23px; font-weight: 400; letter-spacing: .035em; }
 .table-wrap { max-height: calc(100vh - 170px); overflow: auto; background: rgba(4, 15, 21, .92); border: 1px solid var(--line); clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
 table { width: 100%; border-collapse: collapse; font-size: 11px; }
 th { position: sticky; top: 0; padding: 12px 13px; text-align: left; color: var(--cyan); background: #081b24; border-bottom: 1px solid var(--line); white-space: nowrap; letter-spacing: .09em; text-transform: uppercase; font-size: 9px; }
@@ -300,7 +335,7 @@ tbody tr:hover { background: rgba(0, 219, 231, .055); }
 .modal-backdrop { position: fixed; inset: 0; z-index: 50; width: 100%; max-width: none; height: 100%; margin: 0; padding: 20px; display: grid; place-items: center; border: 0; background: rgba(0, 4, 8, .79); backdrop-filter: blur(8px); }
 .modal { position: relative; width: min(520px, 100%); padding: 31px; color: var(--ink); background: linear-gradient(145deg, #091b24, #041018); border: 1px solid var(--line-bright); clip-path: polygon(15px 0, calc(100% - 32px) 0, 100% 32px, 100% calc(100% - 15px), calc(100% - 15px) 100%, 0 100%, 0 15px); box-shadow: 0 0 60px rgba(0, 219, 231, .14); }
 .modal::before { content: ""; position: absolute; top: 0; left: 15px; width: 95px; height: 1px; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
-.modal h2 { margin: 0 0 8px; font-size: 30px; font-weight: 400; letter-spacing: .04em; }
+.modal h2 { margin: 0 0 8px; font-family: "Russo One", sans-serif; font-size: 26px; font-weight: 400; letter-spacing: .03em; }
 .modal-copy { margin: 0 0 22px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .modal-close { position: absolute; top: 15px; right: 17px; border: 0; background: transparent; color: #6e9ca6; font-size: 25px; cursor: pointer; }
 .modal-close:hover { color: var(--cyan); text-shadow: 0 0 9px var(--cyan); }

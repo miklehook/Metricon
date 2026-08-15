@@ -104,7 +104,7 @@ function ChartCanvas({ chart }: { chart: ChartSpec }) {
       if (!context) return;
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, width, height);
-      context.font = "10px Arial Narrow, Arial";
+      context.font = "10px 'Exo 2', Arial";
       context.lineCap = "round";
       context.lineJoin = "round";
 
@@ -126,11 +126,11 @@ function ChartCanvas({ chart }: { chart: ChartSpec }) {
           angle = next;
         });
         context.fillStyle = "#eaffff";
-        context.font = "500 21px Arial Narrow, Arial";
+        context.font = "400 20px 'Russo One', Arial";
         context.textAlign = "center";
         context.fillText(compact(total), centerX, centerY + 4);
         context.fillStyle = "#6f99a6";
-        context.font = "10px Arial";
+        context.font = "10px 'Exo 2', Arial";
         context.fillText("итого", centerX, centerY + 22);
         return;
       }
@@ -232,6 +232,7 @@ function ChartCanvas({ chart }: { chart: ChartSpec }) {
     };
 
     draw();
+    document.fonts?.ready.then(draw);
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => observer.disconnect();
