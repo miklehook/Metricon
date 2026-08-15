@@ -85,7 +85,7 @@ const intentLabels: Record<AnalysisIntent, string> = {
 
 const confidenceLabels = { high: "Высокая уверенность", medium: "Средняя уверенность", low: "Предварительный вывод" } as const;
 
-const chartColors = ["#1f6f4a", "#b7d86a", "#e4ae62", "#6e9ec7", "#9a78ba", "#d97963"];
+const chartColors = ["#59f6ff", "#00b9ff", "#ff9f43", "#7c6cff", "#28efb2", "#ff5f75"];
 
 function ChartCanvas({ chart }: { chart: ChartSpec }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -104,7 +104,7 @@ function ChartCanvas({ chart }: { chart: ChartSpec }) {
       if (!context) return;
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, width, height);
-      context.font = "10px Arial";
+      context.font = "10px Arial Narrow, Arial";
       context.lineCap = "round";
       context.lineJoin = "round";
 
@@ -125,11 +125,11 @@ function ChartCanvas({ chart }: { chart: ChartSpec }) {
           context.stroke();
           angle = next;
         });
-        context.fillStyle = "#17221d";
-        context.font = "500 21px Georgia";
+        context.fillStyle = "#eaffff";
+        context.font = "500 21px Arial Narrow, Arial";
         context.textAlign = "center";
         context.fillText(compact(total), centerX, centerY + 4);
-        context.fillStyle = "#6d7972";
+        context.fillStyle = "#6f99a6";
         context.font = "10px Arial";
         context.fillText("итого", centerX, centerY + 22);
         return;
@@ -147,8 +147,8 @@ function ChartCanvas({ chart }: { chart: ChartSpec }) {
       const range = maximum - minimum || 1;
       const yFor = (value: number) => top + ((maximum - value) / range) * plotHeight;
 
-      context.strokeStyle = "#e5e9e2";
-      context.fillStyle = "#758078";
+      context.strokeStyle = "rgba(80, 224, 239, .15)";
+      context.fillStyle = "#6f99a6";
       context.lineWidth = 1;
       context.textAlign = "right";
       for (let step = 0; step <= 4; step += 1) {
@@ -171,7 +171,7 @@ function ChartCanvas({ chart }: { chart: ChartSpec }) {
             context.fillStyle = chartColors[datasetIndex % chartColors.length]; context.fill();
           });
         });
-        context.fillStyle = "#758078";
+        context.fillStyle = "#6f99a6";
         context.textAlign = "left"; context.fillText(compact(minX), left, height - 13);
         context.textAlign = "right"; context.fillText(compact(maxX), width - right, height - 13);
         return;
@@ -180,7 +180,7 @@ function ChartCanvas({ chart }: { chart: ChartSpec }) {
       const count = Math.max(chart.labels.length, 1);
       const labelStep = Math.max(1, Math.ceil(count / 7));
       context.textAlign = "center";
-      context.fillStyle = "#758078";
+      context.fillStyle = "#6f99a6";
       chart.labels.forEach((label, index) => {
         if (index % labelStep === 0 || index === count - 1) {
           const x = left + ((index + 0.5) / count) * plotWidth;
@@ -199,7 +199,10 @@ function ChartCanvas({ chart }: { chart: ChartSpec }) {
             const x = left + index * groupWidth + gap + datasetIndex * barWidth;
             const valueY = yFor(value);
             context.fillStyle = chartColors[datasetIndex % chartColors.length];
+            context.shadowColor = chartColors[datasetIndex % chartColors.length];
+            context.shadowBlur = 8;
             context.fillRect(x, Math.min(valueY, zeroY), Math.max(1, barWidth - 2), Math.max(1, Math.abs(zeroY - valueY)));
+            context.shadowBlur = 0;
           });
         });
         return;
@@ -220,7 +223,7 @@ function ChartCanvas({ chart }: { chart: ChartSpec }) {
         }
         context.beginPath();
         values.forEach((value, index) => index === 0 ? context.moveTo(xFor(index), yFor(value)) : context.lineTo(xFor(index), yFor(value)));
-        context.strokeStyle = color; context.lineWidth = 2.5; context.stroke();
+        context.strokeStyle = color; context.lineWidth = 2.5; context.shadowColor = color; context.shadowBlur = 10; context.stroke(); context.shadowBlur = 0;
         values.forEach((value, index) => {
           context.beginPath(); context.arc(xFor(index), yFor(value), 3.2, 0, Math.PI * 2);
           context.fillStyle = color; context.fill();
@@ -374,12 +377,12 @@ export default function DataPilot() {
           <button className="nav-item" onClick={() => setModal("source")}><span>＋</span> Источник</button>
         </nav>
         <div className="source-mini"><small>ТЕКУЩИЙ ИСТОЧНИК</small><strong>{sourceName}</strong><span>{rows.length.toLocaleString("ru-RU")} строк</span></div>
-        <div className="sidebar-foot"><span className="status-dot" /> Groq · Qwen</div>
+        <div className="sidebar-foot"><span className="status-dot" /> SYSTEM ONLINE · QWEN</div>
       </aside>
 
       <section className="workspace">
         <header className="topbar">
-          <div><p className="eyebrow">AI DATA WORKSPACE</p><h1>{tab === "overview" ? "Ваши данные — в фокусе" : "Просмотр данных"}</h1></div>
+          <div><p className="eyebrow">METRICON // DATA GRID</p><h1>{tab === "overview" ? "Ваши данные — в фокусе" : "Просмотр данных"}</h1></div>
           <button className="primary-button" onClick={() => setModal("source")}>+ Добавить данные</button>
         </header>
 
