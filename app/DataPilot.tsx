@@ -402,18 +402,22 @@ export default function DataPilot() {
           <article className={`answer-widget ${displayMode}`}>
             <header className="answer-widget-head">
               <div><p className="eyebrow">✦ {intentLabels[analysis.intent]} · {sourceName.toUpperCase()}</p><h2>{displayMode === "chart" ? (analysis.charts.length > 1 ? `${analysis.charts.length} диаграммы по запросу` : analysis.charts[0]?.title || analysis.title) : analysis.title}</h2></div>
-              <div className="answer-controls"><span className={`confidence-pill ${analysis.confidence}`}>{confidenceLabels[analysis.confidence]}</span><div className="answer-modes" role="group" aria-label="Формат ответа">
-                <button className={displayMode === "chart" ? "active" : ""} onClick={() => setDisplayMode("chart")} aria-pressed={displayMode === "chart"} disabled={!analysis.charts.length}>Диаграммы{analysis.charts.length > 1 ? ` · ${analysis.charts.length}` : ""}</button>
-                <button className={displayMode === "text" ? "active" : ""} onClick={() => setDisplayMode("text")} aria-pressed={displayMode === "text"}>Текст</button>
-              </div></div>
+              <div className="answer-controls"><span className={`confidence-pill ${analysis.confidence}`}>{confidenceLabels[analysis.confidence]}</span></div>
             </header>
 
-            {displayMode === "chart" ? <>
-              <div className={`charts-collection ${analysis.charts.length === 1 ? "single" : ""}`}>
-                {analysis.charts.map((chart, index) => <section className="chart-panel" key={`${chart.title}-${index}`}><div className="chart-panel-head"><div><small>{chart.type.toUpperCase()}</small><h3>{chart.title}</h3></div><span>{index + 1}/{analysis.charts.length}</span></div><ChartCanvas chart={chart} /><p className="chart-reason">{chart.reason}</p></section>)}
+            {displayMode === "chart" ? <div className="answer-layout">
+              <div className="answer-chart-column">
+                <div className={`charts-collection ${analysis.charts.length === 1 ? "single" : ""}`}>
+                  {analysis.charts.map((chart, index) => <section className="chart-panel" key={`${chart.title}-${index}`}><div className="chart-panel-head"><div><small>{chart.type.toUpperCase()}</small><h3>{chart.title}</h3></div><span>{index + 1}/{analysis.charts.length}</span></div><ChartCanvas chart={chart} /><p className="chart-reason">{chart.reason}</p></section>)}
+                </div>
               </div>
-              <p className="widget-caption">{analysis.summary}</p>
-            </> : <div className="text-answer">
+              <aside className="answer-side" aria-label="Текстовый ответ Metricon">
+                <p className="eyebrow">ОТВЕТ METRICON</p>
+                <p className="answer-summary">{analysis.summary}</p>
+                <div className="text-insights">{analysis.insights.slice(0, 4).map((insight) => <section key={insight.title}><i className={insight.priority} /><div><h3>{insight.title}</h3><p>{insight.description}</p></div></section>)}</div>
+                <div className="metric-line">{analysis.metrics.slice(0, 4).map((metric) => <span key={metric.label}><small>{metric.label}</small><b>{metric.value}</b></span>)}</div>
+              </aside>
+            </div> : <div className="text-answer">
               <p className="text-lead">{analysis.summary}</p>
               <div className="text-insights">{analysis.insights.slice(0, 4).map((insight) => <section key={insight.title}><i className={insight.priority} /><div><h3>{insight.title}</h3><p>{insight.description}</p></div></section>)}</div>
               <div className="metric-line">{analysis.metrics.slice(0, 4).map((metric) => <span key={metric.label}><small>{metric.label}</small><b>{metric.value}</b></span>)}</div>
