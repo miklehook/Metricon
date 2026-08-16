@@ -32,6 +32,13 @@
   font-display: swap;
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
+@font-face {
+  font-family: "Orbitron";
+  src: url("/fonts/orbitron-latin.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}
 
 :root {
   --ink: #eaffff;
@@ -119,19 +126,31 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 1px
   box-shadow: 0 0 16px var(--cyan);
   animation: sidebar-scan 7s ease-in-out infinite alternate;
 }
-.brand { display: flex; align-items: center; gap: 12px; font-family: "Russo One", sans-serif; font-size: 18px; font-weight: 400; letter-spacing: .16em; text-transform: uppercase; }
-.brand-mark {
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
+.brand { display: flex; align-items: center; min-height: 36px; }
+.brand-wordmark {
+  position: relative;
+  display: inline-block;
+  padding: 4px 0 7px;
   color: #eaffff;
-  background: rgba(0, 219, 231, .08);
-  border: 1px solid var(--cyan);
-  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-  text-shadow: 0 0 10px var(--cyan);
-  box-shadow: 0 0 22px rgba(89, 246, 255, .3);
+  font-family: "Orbitron", "Russo One", sans-serif;
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: .13em;
+  text-shadow: 0 0 5px rgba(89, 246, 255, .9), 0 0 18px rgba(0, 217, 232, .52);
+  -webkit-text-stroke: .25px var(--cyan);
 }
+.brand-wordmark::before,
+.brand-wordmark::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  height: 1px;
+  background: var(--cyan);
+  box-shadow: 0 0 8px var(--cyan);
+}
+.brand-wordmark::before { left: 0; width: 38%; }
+.brand-wordmark::after { right: 0; width: 45%; opacity: .45; }
 .nav-list { margin-top: 55px; display: grid; gap: 8px; }
 .nav-item {
   position: relative;
