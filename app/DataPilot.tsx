@@ -35,6 +35,9 @@ type Analysis = {
   charts: ChartSpec[];
   insights: Array<{ title: string; description: string; priority: "high" | "medium" | "low" }>;
   followUps: string[];
+  sqlQuery?: string;
+  sqlExplanation?: string;
+  resultRowCount?: number;
 };
 
 const demoRows: DataRow[] = [
@@ -310,6 +313,8 @@ export default function DataPilot() {
   const [sourceName, setSourceName] = useState("Демо-продажи");
   const [analysis, setAnalysis] = useState<Analysis>(demoAnalysis);
   const [question, setQuestion] = useState("Какие изменения и точки роста самые важные?");
+  const [sourceId, setSourceId] = useState<string | null>(null);
+  const [sourceRowCount, setSourceRowCount] = useState(demoRows.length);
   const [modal, setModal] = useState<"source" | "sheets" | null>(null);
   const [sheetUrl, setSheetUrl] = useState("");
   const [loading, setLoading] = useState(false);
@@ -318,11 +323,30 @@ export default function DataPilot() {
   const [displayMode, setDisplayMode] = useState<"chart" | "text">(demoAnalysis.viewMode);
   const columns = Object.keys(rows[0] || {}).slice(0, 8);
 
-  const acceptRows = (nextRows: DataRow[], name: string) => {
+  useEffect(() => {
+    let active = true;
+    fetch("/api/sheets")
+      .then(readApiResponse)
+      .then((result) => {
+        if (!active || !result.source || !result.rows?.length) return;
+        const preview = localAnalysis(result.rows, result.source.name);
+        setRows(result.rows);
+        setSourceName(result.source.name);
+        setSourceId(result.source.id);
+        setSourceRowCount(result.source.rowCount);
+        setAnalysis(preview);
+        setDisplayMode(preview.viewMode);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  const acceptRows = (nextRows: DataRow[], name: string, database?: { id: string; rowCount: number }) => {
     if (!nextRows.length) throw new Error("Файл не содержит строк с данными");
     const limited = nextRows.slice(0, 5000);
     const preview = localAnalysis(limited, name);
     setRows(limited); setSourceName(name); setAnalysis(preview); setDisplayMode(preview.viewMode);
+    setSourceId(database?.id || null); setSourceRowCount(database?.rowCount || limited.length);
     setModal(null); setTab("overview"); setError("");
   };
 
@@ -348,7 +372,7 @@ export default function DataPilot() {
       const response = await fetch("/api/sheets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: sheetUrl }) });
       const result = await readApiResponse(response);
       if (!response.ok) throw new Error(result.error || "Не удалось загрузить таблицу");
-      acceptRows(result.rows, result.sourceName);
+      acceptRows(result.rows, result.sourceName, { id: result.sourceId, rowCount: result.rowCount });
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось загрузить таблицу"); }
     finally { setLoading(false); }
   };
@@ -358,7 +382,8 @@ export default function DataPilot() {
     if (!prompt.trim()) return;
     setQuestion(prompt); setLoading(true); setError("");
     try {
-      const response = await fetch("/api/analyze", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: prompt, sourceName, rows }) });
+      const payload = sourceId ? { question: prompt, sourceId } : { question: prompt, sourceName, rows };
+      const response = await fetch("/api/analyze", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       const result = await readApiResponse(response);
       if (!response.ok) throw new Error(result.error || "AI‑анализ недоступен");
       setAnalysis(result);
@@ -377,8 +402,8 @@ export default function DataPilot() {
           <button className={`nav-item ${tab === "data" ? "active" : ""}`} onClick={() => setTab("data")}><span>▦</span> Данные</button>
           <button className="nav-item" onClick={() => setModal("source")}><span>＋</span> Источник</button>
         </nav>
-        <div className="source-mini"><small>ТЕКУЩИЙ ИСТОЧНИК</small><strong>{sourceName}</strong><span>{rows.length.toLocaleString("ru-RU")} строк</span></div>
-        <div className="sidebar-foot"><span className="status-dot" /> SYSTEM ONLINE · QWEN</div>
+        <div className="source-mini"><small>{sourceId ? "SQL-ИСТОЧНИК" : "ТЕКУЩИЙ ИСТОЧНИК"}</small><strong>{sourceName}</strong><span>{sourceRowCount.toLocaleString("ru-RU")} строк{sourceId ? " · D1" : ""}</span></div>
+        <div className="sidebar-foot"><span className="status-dot" /> D1 + SQL AGENT · QWEN</div>
       </aside>
 
       <section className="workspace">
@@ -393,7 +418,7 @@ export default function DataPilot() {
             <div className="prompt-card">
               <label htmlFor="question">Что вы хотите узнать?</label>
               <textarea id="question" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Например: почему снизилась прибыль в июле?" />
-              <div><span>{rows.length.toLocaleString("ru-RU")} строк в контексте</span><button onClick={() => runAnalysis()} disabled={loading}>{loading ? "Анализирую…" : "Получить вывод →"}</button></div>
+              <div><span>{sourceRowCount.toLocaleString("ru-RU")} строк {sourceId ? "в SQL-базе" : "в контексте"}</span><button onClick={() => runAnalysis()} disabled={loading}>{loading ? (sourceId ? "Строю SQL…" : "Анализирую…") : "Получить вывод →"}</button></div>
             </div>
           </section>
 
@@ -422,6 +447,7 @@ export default function DataPilot() {
               <div className="text-insights">{analysis.insights.slice(0, 4).map((insight) => <section key={insight.title}><i className={insight.priority} /><div><h3>{insight.title}</h3><p>{insight.description}</p></div></section>)}</div>
               <div className="metric-line">{analysis.metrics.slice(0, 4).map((metric) => <span key={metric.label}><small>{metric.label}</small><b>{metric.value}</b></span>)}</div>
             </div>}
+            {analysis.sqlQuery && <section className="sql-audit" aria-label="Выполненный SQL-запрос"><div><span>SQL QUERY</span><small>{analysis.resultRowCount ?? 0} строк в результате</small></div><code>{analysis.sqlQuery}</code>{analysis.sqlExplanation && <p>{analysis.sqlExplanation}</p>}</section>}
             <footer className="analysis-audit"><span><b>Использованы поля:</b> {analysis.usedColumns.join(", ") || "не определены"}</span>{analysis.limitations.length > 0 && <div><b>Ограничения:</b><ul>{analysis.limitations.map((item) => <li key={item}>{item}</li>)}</ul></div>}</footer>
           </article>
 
@@ -435,9 +461,9 @@ export default function DataPilot() {
       <input ref={fileInput} hidden type="file" accept=".xlsx,.xls,.csv" onChange={(event) => handleFile(event.target.files?.[0])} />
       {modal && <dialog open className="modal-backdrop" aria-label="Добавить данные"><section className="modal">
         <button className="modal-close" onClick={() => setModal(null)}>×</button>
-        {modal === "source" ? <><p className="eyebrow">НОВЫЙ ИСТОЧНИК</p><h2>Откуда взять данные?</h2><p className="modal-copy">Данные обрабатываются только для построения вашего дашборда.</p><div className="modal-options">
+        {modal === "source" ? <><p className="eyebrow">НОВЫЙ ИСТОЧНИК</p><h2>Откуда взять данные?</h2><p className="modal-copy">Google Sheets сохраняется во внутренней SQL-базе. Excel и CSV анализируются в текущей сессии.</p><div className="modal-options">
           <button onClick={() => fileInput.current?.click()}><b>XLS</b><span><strong>Excel или CSV</strong><small>.xlsx, .xls, .csv · до 5 000 строк</small></span><i>→</i></button>
-          <button onClick={() => { setModal("sheets"); setError(""); }}><b>GS</b><span><strong>Google Sheets</strong><small>Публичная таблица или доступ по ссылке</small></span><i>→</i></button>
+          <button onClick={() => { setModal("sheets"); setError(""); }}><b>GS</b><span><strong>Google Sheets → SQL</strong><small>Импорт во внутреннюю базу · до 5 000 строк</small></span><i>→</i></button>
         </div></> : <><p className="eyebrow">GOOGLE SHEETS</p><h2>Добавьте ссылку</h2><p className="modal-copy">Включите доступ «Все, у кого есть ссылка» — редактирование не требуется.</p><label className="url-field"><span>Ссылка на таблицу</span><input value={sheetUrl} onChange={(event) => setSheetUrl(event.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" /></label><button className="modal-submit" onClick={importSheet} disabled={loading || !sheetUrl}>{loading ? "Загружаю…" : "Импортировать таблицу"}</button><button className="text-button" onClick={() => setModal("source")}>← Назад к источникам</button></>}
         {error && <p className="modal-error">{error}</p>}
       </section></dialog>}
