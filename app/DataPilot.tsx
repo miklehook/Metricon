@@ -595,7 +595,7 @@ export default function DataPilot() {
               </aside>
             </div> : <div className="text-answer">
               <p className="text-lead">{analysis.summary}</p>
-              <div className="text-insights">{analysis.insights.slice(0, 4).map((insight) => <section key={insight.title}><i className={insight.priority} /><div><h3>{insight.title}</h3><p>{insight.description}</p></div></section>)}</div>
+              <div className="text-insights">{analysis.insights.slice(0, 12).map((insight) => <section key={insight.title}><i className={insight.priority} /><div><h3>{insight.title}</h3><p>{insight.description}</p></div></section>)}</div>
               <div className="metric-line">{analysis.metrics.slice(0, 4).map((metric) => <span key={metric.label}><small>{metric.label}</small><b>{metric.value}</b></span>)}</div>
             </div>}
             <footer className="analysis-audit"><span><b>Использованы поля:</b> {analysis.usedColumns.join(", ") || "не определены"}</span>{analysis.limitations.length > 0 && <div><b>Ограничения:</b><ul>{analysis.limitations.map((item) => <li key={item}>{item}</li>)}</ul></div>}</footer>

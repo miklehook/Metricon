@@ -163,9 +163,9 @@ function isDashboardAnalysis(value: unknown): value is DashboardAnalysis {
 function deterministicRoute(question: string) {
   const normalized = question.toLowerCase().replace(/ё/g, "е");
   if (/что\s+(ты|он|агент|metricon)?\s*уме(ешь|ет)|что\s+умеет\s+(агент|metricon)|твои\s+возможности|как\s+ты\s+можешь\s+помочь|кто\s+ты|what\s+can\s+you\s+do/.test(normalized)) return "capabilities" as const;
-  if (/какие\s+(таблиц\w*|источник\w*)\s+.*доступ|список\s+(таблиц|источник)|доступн\w+\s+(таблиц|источник)|(таблиц|источник)\w*\s+доступн|what\s+tables/.test(normalized)) return "catalog" as const;
-  if (/что\s+(содерж\w+|наход\w+)\s+в\s+таблиц|какие\s+данн\w+\s+(содерж\w+|есть)|опиши\s+(таблиц|данн)|какие\s+(колонк|поля)|структур\w+\s+таблиц/.test(normalized)) return "schema" as const;
-  if (/что\s+(ты\s+)?запомнил|какие\s+знан|покажи\s+.*знан|база\s+знан/.test(normalized)) return "knowledge" as const;
+  if (/какие\s+(?:таблиц[а-я]*|источник[а-я]*)\s+.*доступ|список\s+(?:таблиц[а-я]*|источник[а-я]*)|доступн[а-я]*\s+(?:таблиц[а-я]*|источник[а-я]*)|(?:таблиц[а-я]*|источник[а-я]*)\s+доступн[а-я]*|what\s+tables/.test(normalized)) return "catalog" as const;
+  if (/что\s+(?:содерж[а-я]*|наход[а-я]*)\s+в\s+таблиц|какие\s+данн[а-я]*\s+(?:содерж[а-я]*|есть)|опиши\s+(?:таблиц[а-я]*|данн[а-я]*)|какие\s+(?:колонк[а-я]*|поля)|структур[а-я]*\s+таблиц/.test(normalized)) return "schema" as const;
+  if (/что\s+(ты\s+)?запомнил|какие\s+знан[а-я]*|покажи\s+.*знан[а-я]*|база\s+знан[а-я]*/.test(normalized)) return "knowledge" as const;
   return null;
 }
 
@@ -234,7 +234,7 @@ function catalogAnalysis(sources: StoredSource[], includeColumns: boolean) {
     title: includeColumns ? "Данные в доступных таблицах" : "Доступные таблицы",
     summary: includeColumns
       ? `В базе доступно ${sources.length} ${sources.length === 1 ? "таблица" : "таблицы"}. Ниже перечислены их объём, поля и типы данных.`
-      : `Внутренняя база содержит ${sources.length} из ${metriconDataCatalog.length} настроенных таблиц. Агент может объединять их по client_id, session_id и game_launch_id.`,
+      : `Внутренняя база содержит ${sources.length} из ${metriconDataCatalog.length} настроенных таблиц: ${sources.map((source) => `«${source.name}»`).join(", ")}. Агент может объединять их по client_id, session_id и game_launch_id.`,
     kind: includeColumns ? "schema" : "catalog",
     routing: includeColumns ? "Распознан вопрос о содержимом таблиц." : "Распознан вопрос о каталоге доступных таблиц.",
     metrics: [
