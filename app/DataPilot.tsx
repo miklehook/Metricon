@@ -371,7 +371,7 @@ export default function DataPilot() {
   return (
     <main className="app-shell">
       <aside className="sidebar">
-        <div className="brand"><span className="brand-wordmark">Metricon</span></div>
+        <div className="brand"><span className="brand-wordmark" aria-label="Metricon">METRICON</span></div>
         <nav className="nav-list" aria-label="Основная навигация">
           <button className={`nav-item ${tab === "overview" ? "active" : ""}`} onClick={() => setTab("overview")}><span>⌁</span> Обзор</button>
           <button className={`nav-item ${tab === "data" ? "active" : ""}`} onClick={() => setTab("data")}><span>▦</span> Данные</button>
