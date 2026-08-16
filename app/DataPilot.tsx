@@ -41,6 +41,7 @@ type Analysis = {
   resultRowCount?: number;
   responseKind?: "general" | "capabilities" | "catalog" | "schema" | "knowledge" | "learning" | "data";
   routingExplanation?: string;
+  agentTrace?: Array<{ id: "nexus" | "cipher" | "prism"; name: "NEXUS" | "CIPHER" | "PRISM"; role: string; status: "completed" | "skipped"; output: string }>;
 };
 
 type AgentMessage = {
@@ -513,10 +514,15 @@ export default function DataPilot() {
       ? `-- SQL не требуется\n-- ${analysis.routingExplanation || "Агент отвечает в текстовом режиме"}`
       : "-- SQL появится здесь после вопроса к источнику Google Sheets");
   const agentModeLabel = loading
-    ? "Маршрутизация…"
+    ? "NEXUS → CIPHER → PRISM"
     : sqlNotRequired
       ? "Текстовый режим"
       : sqlReady ? "SQL подключён" : syncing ? "Синхронизация…" : "Нужен Google Sheets";
+  const agentTrace = analysis.agentTrace || [
+    { id: "nexus" as const, name: "NEXUS" as const, role: "Диалог и поисковый бриф", status: "completed" as const, output: "Готов принять вопрос и проверить каталог данных." },
+    { id: "cipher" as const, name: "CIPHER" as const, role: "Логика и SQL", status: "skipped" as const, output: "Ожидает бриф NEXUS." },
+    { id: "prism" as const, name: "PRISM" as const, role: "Диаграммы и инсайты", status: "skipped" as const, output: "Ожидает результат SQL." },
+  ];
 
   const copySql = async () => {
     if (!analysis.sqlQuery || loading) return;
@@ -555,14 +561,17 @@ export default function DataPilot() {
 
           {error && <div className="error-banner"><b>Не получилось:</b> {error}<button onClick={() => setError("")}>×</button></div>}
 
-          <section className="agent-lab" aria-label="Тестовый стенд SQL-агента">
-            <header className="agent-lab-head"><div><p className="eyebrow">SQL AGENT LAB</p><h2>Диалог и построение запроса</h2></div><span className={sqlReady || sqlNotRequired ? "lab-status connected" : "lab-status"}><i />{agentModeLabel}</span></header>
+          <section className="agent-lab" aria-label="Команда агентов Metricon">
+            <header className="agent-lab-head"><div><p className="eyebrow">MULTI-AGENT GRID</p><h2>Команда агентов Metricon</h2></div><span className={sqlReady || sqlNotRequired ? "lab-status connected" : "lab-status"}><i />{agentModeLabel}</span></header>
+            <div className="agent-network" aria-label="Этапы обработки запроса">
+              {agentTrace.map((agent, index) => <article className={`${agent.status} ${loading ? "processing" : ""}`} key={agent.id}><span>{String(index + 1).padStart(2, "0")}</span><div><small>{agent.role}</small><h3>{agent.name}</h3><p>{loading ? (index === 0 ? "Формирую бриф…" : index === 1 ? "Готовлю SQL…" : "Выбираю представление…") : agent.output}</p></div></article>)}
+            </div>
             <div className="agent-lab-grid">
               <article className="agent-panel dialogue-panel">
-                <div className="agent-panel-head"><span>01</span><div><small>LIVE DIALOGUE</small><h3>Диалог с агентом</h3></div></div>
+                <div className="agent-panel-head"><span>01</span><div><small>NEXUS · LIVE DIALOGUE</small><h3>Диалог и поисковый бриф</h3></div></div>
                 <div className="dialogue-stream" aria-live="polite">
-                  {dialogue.map((message) => <div className={`dialogue-message ${message.role}`} key={message.id}><b>{message.role === "user" ? "ВЫ" : "METRICON"}</b><p>{message.text}</p></div>)}
-                  {loading && <div className="dialogue-message agent processing"><b>METRICON</b><p><span />Анализирую схему и готовлю ответ…</p></div>}
+                  {dialogue.map((message) => <div className={`dialogue-message ${message.role}`} key={message.id}><b>{message.role === "user" ? "ВЫ" : "NEXUS"}</b><p>{message.text}</p></div>)}
+                  {loading && <div className="dialogue-message agent processing"><b>NEXUS</b><p><span />Передаю бриф команде агентов…</p></div>}
                 </div>
                 <form className="dialogue-compose" onSubmit={(event) => { event.preventDefault(); runAnalysis(); }}>
                   <input aria-label="Сообщение SQL-агенту" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Спросите данные…" />
@@ -571,14 +580,14 @@ export default function DataPilot() {
               </article>
 
               <article className="agent-panel logic-panel">
-                <div className="agent-panel-head"><span>02</span><div><small>QUERY PLAN</small><h3>Логика формирования</h3></div></div>
+                <div className="agent-panel-head"><span>02</span><div><small>CIPHER · QUERY PLAN</small><h3>Логика формирования SQL</h3></div></div>
                 <ol className="logic-steps">
                   {visibleSqlLogic.map((step, index) => <li className={loading && sqlReady ? "active" : ""} key={`${step.title}-${index}`}><span>{String(index + 1).padStart(2, "0")}</span><div><b>{step.title}</b><p>{step.detail}</p></div></li>)}
                 </ol>
               </article>
 
               <article className="agent-panel query-panel">
-                <div className="agent-panel-head"><span>03</span><div><small>EXECUTABLE SQL</small><h3>SQL-запрос</h3></div><button className="copy-sql" type="button" onClick={copySql} disabled={!analysis.sqlQuery || loading}>{sqlCopied ? "Скопировано" : "Копировать"}</button></div>
+                <div className="agent-panel-head"><span>03</span><div><small>CIPHER · EXECUTABLE SQL</small><h3>Проверенный SQL-запрос</h3></div><button className="copy-sql" type="button" onClick={copySql} disabled={!analysis.sqlQuery || loading}>{sqlCopied ? "Скопировано" : "Копировать"}</button></div>
                 <pre><code>{visibleSql}</code></pre>
                 <footer><span>{analysis.sqlQuery ? "SELECT · ПРОВЕРЕН" : sqlNotRequired ? "SQL НЕ ТРЕБУЕТСЯ" : "ОЖИДАНИЕ"}</span><small>{analysis.sqlQuery ? `${analysis.resultRowCount ?? 0} строк в результате` : sqlNotRequired ? "Текстовый ответ" : "Запрос ещё не выполнялся"}</small></footer>
                 {analysis.sqlExplanation && <p className="query-explanation">{analysis.sqlExplanation}</p>}
@@ -588,7 +597,7 @@ export default function DataPilot() {
 
           <article className={`answer-widget ${displayMode}`}>
             <header className="answer-widget-head">
-              <div><p className="eyebrow">✦ {intentLabels[analysis.intent]} · {sourceName.toUpperCase()}</p><h2>{displayMode === "chart" ? (analysis.charts.length > 1 ? `${analysis.charts.length} диаграммы по запросу` : analysis.charts[0]?.title || analysis.title) : analysis.title}</h2></div>
+              <div><p className="eyebrow">PRISM OUTPUT · {intentLabels[analysis.intent]} · {sourceName.toUpperCase()}</p><h2>{displayMode === "chart" ? (analysis.charts.length > 1 ? `${analysis.charts.length} диаграммы по запросу` : analysis.charts[0]?.title || analysis.title) : analysis.title}</h2></div>
               <div className="answer-controls"><span className={`confidence-pill ${analysis.confidence}`}>{confidenceLabels[analysis.confidence]}</span></div>
             </header>
 
