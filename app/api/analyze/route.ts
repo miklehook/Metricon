@@ -94,7 +94,7 @@ async function readProviderJson(response: Response) {
 }
 
 async function completeJson(apiKey: string, messages: Array<{ role: "system" | "user"; content: string }>, maxTokens: number) {
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+  const requestOptions: RequestInit = {
     method: "POST",
     headers: {
       accept: "application/json",
@@ -110,7 +110,17 @@ async function completeJson(apiKey: string, messages: Array<{ role: "system" | "
       max_tokens: maxTokens,
       stream: false,
     }),
-  });
+  };
+
+  let response = await fetch("https://api.groq.com/openai/v1/chat/completions", requestOptions);
+  if (response.status === 429) {
+    const rateLimitBody = await response.text();
+    const secondsFromBody = Number(rateLimitBody.match(/try again in ([\d.]+)s/i)?.[1] || 0);
+    const secondsFromHeader = Number(response.headers.get("retry-after") || 0);
+    const waitMs = Math.min(15_000, Math.max(1_000, (secondsFromHeader || secondsFromBody || 2) * 1000 + 500));
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    response = await fetch("https://api.groq.com/openai/v1/chat/completions", requestOptions);
+  }
 
   const payload = await readProviderJson(response);
   const content = payload.choices?.[0]?.message?.content;
