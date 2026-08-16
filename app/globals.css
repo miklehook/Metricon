@@ -188,6 +188,8 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 1px
 .source-mini small, .eyebrow, .hero-kicker, .card-title small { color: var(--cyan); font-family: "Russo One", sans-serif; font-size: 8px; letter-spacing: .2em; font-weight: 400; text-transform: uppercase; }
 .source-mini strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-mini span { color: var(--muted); font-size: 10px; }
+.source-mini em { color: #69b7bf; font-size: 8px; font-style: normal; letter-spacing: .08em; }
+.source-mini em.syncing { color: var(--cyan); animation: pulse 1.4s ease-in-out infinite; }
 .sidebar-foot { margin-top: 13px; padding: 15px 5px 3px; border-top: 1px solid rgba(89, 246, 255, .14); color: #769ba5; font-size: 8px; letter-spacing: .13em; display: flex; align-items: center; gap: 9px; }
 .status-dot, .live-pill i { width: 6px; height: 6px; border-radius: 50%; background: var(--cyan); display: inline-block; box-shadow: 0 0 10px var(--cyan); animation: pulse 2.4s ease-in-out infinite; }
 

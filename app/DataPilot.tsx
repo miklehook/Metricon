@@ -39,7 +39,7 @@ type Analysis = {
   sqlExplanation?: string;
   sqlLogic?: Array<{ title: string; detail: string }>;
   resultRowCount?: number;
-  responseKind?: "general" | "capabilities" | "catalog" | "schema" | "data";
+  responseKind?: "general" | "capabilities" | "catalog" | "schema" | "knowledge" | "learning" | "data";
   routingExplanation?: string;
 };
 
@@ -47,6 +47,14 @@ type AgentMessage = {
   id: string;
   role: "user" | "agent";
   text: string;
+};
+
+type SyncTable = {
+  key: string;
+  name: string;
+  synced: boolean;
+  rowCount: number;
+  sourceId: string | null;
 };
 
 const demoRows: DataRow[] = [
@@ -337,24 +345,68 @@ export default function DataPilot() {
   const [displayMode, setDisplayMode] = useState<"chart" | "text">(demoAnalysis.viewMode);
   const [dialogue, setDialogue] = useState<AgentMessage[]>(demoDialogue);
   const [sqlCopied, setSqlCopied] = useState(false);
+  const [syncTables, setSyncTables] = useState<SyncTable[]>([]);
+  const [syncing, setSyncing] = useState(true);
+  const [syncMessage, setSyncMessage] = useState("Проверяю Google Sheets…");
   const columns = Object.keys(rows[0] || {}).slice(0, 8);
+  const catalogSyncedCount = syncTables.filter((table) => table.synced).length;
+  const catalogRowCount = syncTables.reduce((sum, table) => sum + table.rowCount, 0);
+  const sqlReady = Boolean(sourceId || catalogSyncedCount);
 
   useEffect(() => {
     let active = true;
-    fetch("/api/sheets")
-      .then(readApiResponse)
-      .then((result) => {
-        if (!active || !result.source || !result.rows?.length) return;
-        const preview = localAnalysis(result.rows, result.source.name);
-        setRows(result.rows);
-        setSourceName(result.source.name);
-        setSourceId(result.source.id);
-        setSourceRowCount(result.source.rowCount);
-        setAnalysis(preview);
-        setDisplayMode(preview.viewMode);
-        setDialogue([{ id: "restored-source", role: "agent", text: `Источник «${result.source.name}» восстановлен. Задайте вопрос — я сформирую и покажу SQL-запрос.` }]);
-      })
-      .catch(() => undefined);
+    const syncCatalog = async () => {
+      try {
+        const statusResponse = await fetch("/api/sync", { cache: "no-store" });
+        const status = await readApiResponse(statusResponse);
+        if (!statusResponse.ok) throw new Error(status.error || "Не удалось прочитать каталог");
+        if (!active) return;
+        setSyncTables(status.tables || []);
+
+        let completed = 0;
+        const queue: SyncTable[] = status.tables || [];
+        for (let offset = 0; offset < queue.length; offset += 2) {
+          const batch = queue.slice(offset, offset + 2);
+          const results = await Promise.allSettled(batch.map(async (table) => {
+            const response = await fetch("/api/sync", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ key: table.key }),
+            });
+            const result = await readApiResponse(response);
+            if (!response.ok) throw new Error(result.error || `Не удалось обновить «${table.name}»`);
+            return result;
+          }));
+          for (const result of results) {
+            completed += 1;
+            if (result.status === "fulfilled") {
+              const synced = result.value;
+              setSyncTables((current) => current.map((table) => table.key === synced.key
+                ? { ...table, synced: true, rowCount: synced.source.rowCount, sourceId: synced.source.id }
+                : table));
+              if (synced.key === "clients" && synced.rows?.length) {
+                const preview = localAnalysis(synced.rows, synced.name);
+                setRows(synced.rows);
+                setSourceName("Каталог игровых данных");
+                setSourceId(synced.source.id);
+                setSourceRowCount(synced.source.rowCount);
+                setAnalysis(preview);
+                setDisplayMode(preview.viewMode);
+              }
+            }
+          }
+          if (!active) return;
+          setSyncMessage(`Синхронизировано ${completed} из ${queue.length}`);
+        }
+        if (!active) return;
+        setDialogue([{ id: "catalog-synced", role: "agent", text: "Каталог игровых данных синхронизирован с Google Sheets. Я могу объединять таблицы и показывать сформированный SQL." }]);
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : "Не удалось синхронизировать каталог");
+      } finally {
+        if (active) { setSyncing(false); setSyncMessage("Каталог обновлён"); }
+      }
+    };
+    syncCatalog();
     return () => { active = false; };
   }, []);
 
@@ -422,19 +474,19 @@ export default function DataPilot() {
     finally { setLoading(false); }
   };
 
-  const visibleSqlLogic = loading && sourceId ? [
+  const visibleSqlLogic = loading && sqlReady ? [
     { title: "Интерпретация вопроса", detail: "Определяю метрики, категории, период и ожидаемый вид ответа." },
-    { title: "Сопоставление схемы", detail: "Связываю понятия из вопроса с колонками активной таблицы." },
-    { title: "Формирование SELECT", detail: "Выбираю агрегацию, группировку, сортировку и ограничение результата." },
-    { title: "Проверка безопасности", detail: "Проверяю доступ только к текущей таблице и отсутствие операций изменения данных." },
+    { title: "Сопоставление схемы", detail: "Связываю понятия с таблицами и колонками каталога." },
+    { title: "Формирование SELECT", detail: "Выбираю JOIN, агрегацию, группировку, сортировку и ограничение результата." },
+    { title: "Проверка безопасности", detail: "Проверяю доступ только к таблицам Metricon и отсутствие операций изменения данных." },
   ] : analysis.sqlLogic?.length ? analysis.sqlLogic : [{
-    title: sourceId ? "Ожидание вопроса" : "SQL-режим не подключён",
-    detail: sourceId
+    title: sqlReady ? "Ожидание вопроса" : "SQL-режим не подключён",
+    detail: sqlReady
       ? "Введите вопрос в диалоге — здесь появятся проверяемые этапы построения запроса."
-      : "Импортируйте Google Sheets во внутреннюю базу, чтобы агент мог формировать и выполнять SQL.",
+      : "Дождитесь автоматической синхронизации Google Sheets, чтобы агент мог формировать и выполнять SQL.",
   }];
   const sqlNotRequired = Boolean(analysis.responseKind && analysis.responseKind !== "data");
-  const visibleSql = loading && sourceId
+  const visibleSql = loading && sqlReady
     ? "-- Metricon формирует и проверяет новый SELECT-запрос…"
     : analysis.sqlQuery || (sqlNotRequired
       ? `-- SQL не требуется\n-- ${analysis.routingExplanation || "Агент отвечает в текстовом режиме"}`
@@ -443,7 +495,7 @@ export default function DataPilot() {
     ? "Маршрутизация…"
     : sqlNotRequired
       ? "Текстовый режим"
-      : sourceId ? "SQL подключён" : "Нужен Google Sheets";
+      : sqlReady ? "SQL подключён" : syncing ? "Синхронизация…" : "Нужен Google Sheets";
 
   const copySql = async () => {
     if (!analysis.sqlQuery || loading) return;
@@ -460,8 +512,8 @@ export default function DataPilot() {
           <button className={`nav-item ${tab === "data" ? "active" : ""}`} onClick={() => setTab("data")}><span>▦</span> Данные</button>
           <button className="nav-item" onClick={() => setModal("source")}><span>＋</span> Источник</button>
         </nav>
-        <div className="source-mini"><small>{sourceId ? "SQL-ИСТОЧНИК" : "ТЕКУЩИЙ ИСТОЧНИК"}</small><strong>{sourceName}</strong><span>{sourceRowCount.toLocaleString("ru-RU")} строк{sourceId ? " · D1" : ""}</span></div>
-        <div className="sidebar-foot"><span className="status-dot" /> D1 + SQL AGENT · QWEN</div>
+        <div className="source-mini"><small>КАТАЛОГ GOOGLE SHEETS</small><strong>{sourceName}</strong><span>{catalogSyncedCount}/{syncTables.length || 11} таблиц · {(catalogRowCount || sourceRowCount).toLocaleString("ru-RU")} строк</span><em className={syncing ? "syncing" : ""}>{syncMessage}</em></div>
+        <div className="sidebar-foot"><span className="status-dot" /> D1 + MULTI-TABLE SQL · QWEN</div>
       </aside>
 
       <section className="workspace">
@@ -476,14 +528,14 @@ export default function DataPilot() {
             <div className="prompt-card">
               <label htmlFor="question">Что вы хотите узнать?</label>
               <textarea id="question" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Например: почему снизилась прибыль в июле?" />
-              <div><span>{sourceRowCount.toLocaleString("ru-RU")} строк {sourceId ? "в SQL-базе" : "в контексте"}</span><button onClick={() => runAnalysis()} disabled={loading}>{loading ? (sourceId ? "Строю SQL…" : "Анализирую…") : "Получить вывод →"}</button></div>
+              <div><span>{(catalogRowCount || sourceRowCount).toLocaleString("ru-RU")} строк · {catalogSyncedCount || 1} таблиц</span><button onClick={() => runAnalysis()} disabled={loading}>{loading ? (sqlReady ? "Строю SQL…" : "Анализирую…") : "Получить вывод →"}</button></div>
             </div>
           </section>
 
           {error && <div className="error-banner"><b>Не получилось:</b> {error}<button onClick={() => setError("")}>×</button></div>}
 
           <section className="agent-lab" aria-label="Тестовый стенд SQL-агента">
-            <header className="agent-lab-head"><div><p className="eyebrow">SQL AGENT LAB</p><h2>Диалог и построение запроса</h2></div><span className={sourceId || sqlNotRequired ? "lab-status connected" : "lab-status"}><i />{agentModeLabel}</span></header>
+            <header className="agent-lab-head"><div><p className="eyebrow">SQL AGENT LAB</p><h2>Диалог и построение запроса</h2></div><span className={sqlReady || sqlNotRequired ? "lab-status connected" : "lab-status"}><i />{agentModeLabel}</span></header>
             <div className="agent-lab-grid">
               <article className="agent-panel dialogue-panel">
                 <div className="agent-panel-head"><span>01</span><div><small>LIVE DIALOGUE</small><h3>Диалог с агентом</h3></div></div>
@@ -500,7 +552,7 @@ export default function DataPilot() {
               <article className="agent-panel logic-panel">
                 <div className="agent-panel-head"><span>02</span><div><small>QUERY PLAN</small><h3>Логика формирования</h3></div></div>
                 <ol className="logic-steps">
-                  {visibleSqlLogic.map((step, index) => <li className={loading && sourceId ? "active" : ""} key={`${step.title}-${index}`}><span>{String(index + 1).padStart(2, "0")}</span><div><b>{step.title}</b><p>{step.detail}</p></div></li>)}
+                  {visibleSqlLogic.map((step, index) => <li className={loading && sqlReady ? "active" : ""} key={`${step.title}-${index}`}><span>{String(index + 1).padStart(2, "0")}</span><div><b>{step.title}</b><p>{step.detail}</p></div></li>)}
                 </ol>
               </article>
 

@@ -8,6 +8,13 @@
       "when": 1786867597384,
       "tag": "0000_normal_wrecker",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1786881063598,
+      "tag": "0001_married_mantis",
+      "breakpoints": true
     }
   ]
 }

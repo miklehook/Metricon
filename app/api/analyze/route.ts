@@ -1,11 +1,18 @@
 import { chartKnowledgeSources, chartSelectionKnowledge } from "../../../lib/chartKnowledge";
 import { analysisIntents, analysisResponseKnowledge } from "../../../lib/analysisKnowledge";
 import {
-  executeSourceQuery,
+  agentKnowledgePrompt,
+  extractExplicitKnowledge,
+  listAgentKnowledge,
+  saveAgentKnowledge,
+} from "../../../lib/agentKnowledge";
+import { metriconDataCatalog, metriconRelationships } from "../../../lib/metriconDataCatalog";
+import {
+  catalogSchemaForPrompt,
+  executeCatalogQuery,
   getStoredSource,
   listStoredSources,
   logSourceQuery,
-  sourceSchemaForPrompt,
   type StoredSource,
 } from "../../../lib/sheetDatabase";
 import { validateReadOnlySql } from "../../../lib/sqlSafety";
@@ -65,7 +72,7 @@ type DashboardAnalysis = {
   sqlExplanation?: string;
   sqlLogic?: SqlLogicStep[];
   resultRowCount?: number;
-  responseKind?: "general" | "capabilities" | "catalog" | "schema" | "data";
+  responseKind?: "general" | "capabilities" | "catalog" | "schema" | "knowledge" | "learning" | "data";
   routingExplanation?: string;
 };
 
@@ -158,6 +165,7 @@ function deterministicRoute(question: string) {
   if (/что\s+(ты|он|агент|metricon)?\s*уме(ешь|ет)|что\s+умеет\s+(агент|metricon)|твои\s+возможности|как\s+ты\s+можешь\s+помочь|кто\s+ты|what\s+can\s+you\s+do/.test(normalized)) return "capabilities" as const;
   if (/какие\s+(таблиц\w*|источник\w*)\s+.*доступ|список\s+(таблиц|источник)|доступн\w+\s+(таблиц|источник)|(таблиц|источник)\w*\s+доступн|what\s+tables/.test(normalized)) return "catalog" as const;
   if (/что\s+(содерж\w+|наход\w+)\s+в\s+таблиц|какие\s+данн\w+\s+(содерж\w+|есть)|опиши\s+(таблиц|данн)|какие\s+(колонк|поля)|структур\w+\s+таблиц/.test(normalized)) return "schema" as const;
+  if (/что\s+(ты\s+)?запомнил|какие\s+знан|покажи\s+.*знан|база\s+знан/.test(normalized)) return "knowledge" as const;
   return null;
 }
 
@@ -200,7 +208,7 @@ function capabilitiesAnalysis(sourceCount: number) {
     routing: "Распознан справочный вопрос о возможностях агента.",
     metrics: [
       { label: "SQL-доступ", value: "SELECT", change: "Только чтение", direction: "neutral" },
-      { label: "Таблиц в базе", value: String(sourceCount), change: "Google Sheets", direction: "neutral" },
+      { label: "Таблиц в базе", value: `${sourceCount}/${metriconDataCatalog.length}`, change: "Google Sheets", direction: "neutral" },
       { label: "Формат ответа", value: "Текст / график", change: "По смыслу вопроса", direction: "neutral" },
     ],
     insights: [
@@ -226,18 +234,18 @@ function catalogAnalysis(sources: StoredSource[], includeColumns: boolean) {
     title: includeColumns ? "Данные в доступных таблицах" : "Доступные таблицы",
     summary: includeColumns
       ? `В базе доступно ${sources.length} ${sources.length === 1 ? "таблица" : "таблицы"}. Ниже перечислены их объём, поля и типы данных.`
-      : `Внутренняя база содержит ${sources.length} ${sources.length === 1 ? "таблицу" : "таблицы"}. Для анализа используется выбранный в интерфейсе источник.`,
+      : `Внутренняя база содержит ${sources.length} из ${metriconDataCatalog.length} настроенных таблиц. Агент может объединять их по client_id, session_id и game_launch_id.`,
     kind: includeColumns ? "schema" : "catalog",
     routing: includeColumns ? "Распознан вопрос о содержимом таблиц." : "Распознан вопрос о каталоге доступных таблиц.",
     metrics: [
       { label: "Таблиц", value: String(sources.length), change: "В D1", direction: "neutral" },
       { label: "Всего строк", value: sources.reduce((sum, source) => sum + source.rowCount, 0).toLocaleString("ru-RU"), change: "Во всех таблицах", direction: "neutral" },
     ],
-    insights: sources.slice(0, 8).map((source) => ({
+    insights: sources.slice(0, 12).map((source) => ({
       title: source.name,
       description: includeColumns
-        ? `${source.rowCount.toLocaleString("ru-RU")} строк · ${source.columns.map((column) => `${column.originalName} (${column.type === "REAL" ? "число" : "текст"})`).join(", ")}`
-        : `${source.rowCount.toLocaleString("ru-RU")} строк · ${source.columns.length} колонок · обновлено ${source.updatedAt.slice(0, 10)}`,
+        ? `${source.description ? `${source.description} · ` : ""}${source.rowCount.toLocaleString("ru-RU")} строк · ${source.columns.map((column) => `${column.originalName} (${column.type === "REAL" ? "число" : "текст"})`).join(", ")}`
+        : `${source.entity ? `${source.entity} · ` : ""}${source.rowCount.toLocaleString("ru-RU")} строк · ${source.columns.length} колонок · обновлено ${source.updatedAt.slice(0, 10)}`,
       priority: "medium" as const,
     })),
     followUps: sources.slice(0, 3).map((source) => `Что можно узнать из таблицы «${source.name}»?`),
@@ -266,10 +274,10 @@ reason — одно короткое проверяемое объяснение
   return result;
 }
 
-async function generalAnalysis(apiKey: string, question: string, routing: string) {
+async function generalAnalysis(apiKey: string, question: string, routing: string, knowledge: string) {
   const result = await completeJson(apiKey, [{
     role: "system",
-    content: "Ты — Metricon, дружелюбный аналитический ассистент. Ответь на простой общий вопрос кратко и полезно на русском языке. Не используй данные таблиц и не утверждай, что выполнял SQL. Верни только JSON {\"title\":\"string\",\"answer\":\"string\"}.",
+    content: `Ты — Metricon, дружелюбный аналитический ассистент. Ответь на простой общий вопрос кратко и полезно на русском языке. Не используй данные таблиц и не утверждай, что выполнял SQL. Верни только JSON {"title":"string","answer":"string"}.\n\n${knowledge}`,
   }, { role: "user", content: question }], 500) as { title?: unknown; answer?: unknown };
   if (typeof result.title !== "string" || typeof result.answer !== "string") throw new Error("Агент вернул неполный текстовый ответ");
   return textAnalysis({
@@ -281,16 +289,22 @@ async function generalAnalysis(apiKey: string, question: string, routing: string
   });
 }
 
-async function createSqlPlan(apiKey: string, question: string, schema: string, tableName: string) {
+async function createSqlPlan(apiKey: string, question: string, sources: StoredSource[], knowledge: string) {
+  const tableNames = sources.map((source) => source.tableName);
   const systemPrompt = `Ты — SQL-агент Metricon для SQLite / Cloudflare D1. Преобразуй вопрос пользователя в один безопасный SELECT-запрос и верни только JSON без markdown.
 
 Доступная схема:
-${schema}
+${catalogSchemaForPrompt(sources)}
+
+Бизнес-связи:
+${metriconRelationships.map((rule) => `- ${rule}`).join("\n")}
+
+${knowledge}
 
 Правила:
 1. Верни объект {"sql":"string","explanation":"string","logicSteps":[{"title":"string","detail":"string"}]}.
-2. sql обязан начинаться с SELECT и обращаться только к таблице "${tableName}".
-3. Запрещены WITH, JOIN, подзапросы к другим таблицам и любые операции изменения данных.
+2. sql обязан начинаться с SELECT и обращаться только к этим физическим таблицам: ${tableNames.map((name) => `"${name}"`).join(", ")}.
+3. JOIN разрешён между таблицами каталога только по client_id, session_id и game_launch_id согласно бизнес-связям. WITH и любые операции изменения данных запрещены.
 4. Используй только SQL-имена колонок из схемы. Исходные названия нужны для понимания вопроса.
 5. Для REAL используй SUM, AVG, MIN, MAX и арифметику без лишнего CAST.
 6. Для категорий и дат используй GROUP BY и ORDER BY, когда это нужно вопросу.
@@ -298,14 +312,14 @@ ${schema}
 8. Не добавляй точку с запятой. Ограничивай детальные выборки LIMIT 250.
 9. explanation кратко объясняет, что именно вычисляет запрос, на русском языке.
 10. logicSteps содержит 3–6 коротких проверяемых этапов: как распознан вопрос, какие поля выбраны, какая агрегация/группировка/сортировка применена и как запрос ограничен. Не раскрывай скрытые рассуждения — только решения, которые можно проверить по SQL.
-11. Не выдумывай отсутствующие поля.`;
+11. Не выдумывай отсутствующие поля. Для неоднозначного запроса выбирай минимальное достаточное число таблиц.`;
   const result = await completeJson(apiKey, [
     { role: "system", content: systemPrompt },
     { role: "user", content: `Вопрос: ${question}` },
   ], 800);
   if (!isSqlPlan(result)) throw new Error("Агент вернул неполный SQL-план");
   return {
-    sql: validateReadOnlySql(result.sql, tableName),
+    sql: validateReadOnlySql(result.sql, tableNames),
     explanation: result.explanation,
     logicSteps: normalizeLogicSteps(result.logicSteps, result.explanation),
   };
@@ -315,41 +329,66 @@ export async function POST(request: Request) {
   try {
     const body = await request.json() as AnalysisRequest;
     const question = body.question?.trim() || "Что самое важное в этих данных?";
+    const learnedContent = extractExplicitKnowledge(question);
+    if (learnedContent) {
+      const saved = await saveAgentKnowledge(learnedContent, question);
+      return Response.json(textAnalysis({
+        title: "База знаний обновлена",
+        summary: `Запомнил правило: ${saved.content}`,
+        kind: "learning",
+        routing: "Пользователь явно попросил сохранить новое правило. Оно записано в runtime-базу знаний и будет добавляться к следующим промптам агента.",
+        metrics: [{ label: "Запись", value: `#${saved.id}`, change: "Активна", direction: "neutral" }],
+        followUps: ["Покажи, какие знания ты запомнил", "Какие таблицы тебе доступны?"],
+      }));
+    }
+    const sources = await listStoredSources(50);
+    const knowledge = agentKnowledgePrompt(await listAgentKnowledge());
     const directRoute = deterministicRoute(question);
     if (directRoute === "capabilities") {
-      return Response.json(capabilitiesAnalysis((await listStoredSources()).length));
+      return Response.json(capabilitiesAnalysis(sources.length));
     }
     if (directRoute === "catalog" || directRoute === "schema") {
-      return Response.json(catalogAnalysis(await listStoredSources(), directRoute === "schema"));
+      return Response.json(catalogAnalysis(sources, directRoute === "schema"));
+    }
+    if (directRoute === "knowledge") {
+      const entries = await listAgentKnowledge();
+      return Response.json(textAnalysis({
+        title: "База знаний Metricon",
+        summary: entries.length ? `Сохранено ${entries.length} пользовательских правил. Они применяются вместе с каталогом и правилами SQL.` : "Пользовательские правила пока не добавлены. Чтобы добавить правило, начните сообщение со слова «Запомни:». ",
+        kind: "knowledge",
+        routing: "Распознан вопрос о самообновляемой базе знаний.",
+        insights: entries.slice(0, 12).map((entry) => ({ title: entry.topic, description: entry.content, priority: "medium" as const })),
+        followUps: ["Запомни: активная сессия считается открытой, если ended_at пусто", "Какие таблицы тебе доступны?"],
+      }));
     }
 
-    let source: StoredSource | null = null;
-    let sourceName = body.sourceName || "Таблица";
+    let selectedSource: StoredSource | null = null;
     if (body.sourceId) {
-      source = await getStoredSource(body.sourceId);
-      if (!source) return Response.json({ error: "Источник не найден во внутренней базе" }, { status: 404 });
-      sourceName = source.name;
+      selectedSource = await getStoredSource(body.sourceId);
+      if (!selectedSource) return Response.json({ error: "Источник не найден во внутренней базе" }, { status: 404 });
     }
+    const querySources = sources.length ? sources : selectedSource ? [selectedSource] : [];
+    const sourceName = querySources.length > 1 ? `Каталог Metricon · ${querySources.length} таблиц` : selectedSource?.name || body.sourceName || "Таблица";
 
-    const sourceColumns = source
-      ? source.columns.map((column) => column.originalName)
+    const sourceColumns = querySources.length
+      ? Array.from(new Set(querySources.flatMap((source) => source.columns.map((column) => column.originalName))) )
       : Object.keys(body.rows?.[0] || {});
-    const hasData = Boolean(source || body.rows?.length);
+    const hasData = Boolean(querySources.length || body.rows?.length);
     const apiKey = process.env.GROQ_API_KEY?.trim();
     if (!apiKey) return Response.json({ error: "Groq API key не настроен" }, { status: 503 });
 
     const routePlan = await createRequestRoute(apiKey, question, sourceColumns, hasData);
     if (routePlan.route === "general") {
-      return Response.json(await generalAnalysis(apiKey, question, routePlan.reason));
+      return Response.json(await generalAnalysis(apiKey, question, routePlan.reason, knowledge));
     }
 
     let rows: Array<Record<string, unknown>>;
     let sqlPlan: SqlPlan | null = null;
-    if (source) {
-      sqlPlan = await createSqlPlan(apiKey, question, sourceSchemaForPrompt(source), source.tableName);
-      rows = await executeSourceQuery(source, sqlPlan.sql);
+    if (querySources.length) {
+      sqlPlan = await createSqlPlan(apiKey, question, querySources, knowledge);
+      rows = await executeCatalogQuery(querySources, sqlPlan.sql);
       await logSourceQuery({
-        sourceId: source.id,
+        sourceId: querySources.length > 1 ? "catalog" : querySources[0].id,
         question,
         sql: sqlPlan.sql,
         resultCount: rows.length,
@@ -368,6 +407,8 @@ export async function POST(request: Request) {
 ${analysisResponseKnowledge}
 
 ${chartSelectionKnowledge}
+
+${knowledge}
 
 Источники правил: ${chartKnowledgeSources.join("; ")}.
 

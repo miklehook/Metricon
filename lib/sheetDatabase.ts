@@ -9,10 +9,14 @@ export type StoredColumn = {
 
 export type StoredSource = {
   id: string;
+  catalogKey: string | null;
+  entity: string | null;
+  description: string | null;
   name: string;
   sheetUrl: string;
   tableName: string;
   columns: StoredColumn[];
+  contentHash: string;
   rowCount: number;
   updatedAt: string;
 };
@@ -55,10 +59,14 @@ function toStoredValue(value: DataRow[string], type: StoredColumn["type"]) {
 function parseSource(row: Record<string, unknown>): StoredSource {
   return {
     id: String(row.id),
+    catalogKey: row.catalog_key ? String(row.catalog_key) : null,
+    entity: row.entity ? String(row.entity) : null,
+    description: row.description ? String(row.description) : null,
     name: String(row.name),
     sheetUrl: String(row.sheet_url),
     tableName: String(row.table_name),
     columns: JSON.parse(String(row.columns_json)) as StoredColumn[],
+    contentHash: row.content_hash ? String(row.content_hash) : "",
     rowCount: Number(row.row_count) || 0,
     updatedAt: String(row.updated_at),
   };
@@ -71,13 +79,21 @@ function ensureSafeStoredTable(tableName: string) {
 
 export async function importSheetRows(input: {
   sourceId: string;
+  catalogKey?: string;
+  entity?: string;
+  description?: string;
   sourceName: string;
   sheetUrl: string;
   sheetId: string;
   gid: string;
+  contentHash?: string;
   rows: DataRow[];
 }) {
   const db = getD1();
+  const current = await getStoredSource(input.sourceId);
+  if (input.contentHash && current?.contentHash === input.contentHash) {
+    return { source: current, rows: await getStoredPreview(current, 100), unchanged: true };
+  }
   const columns = inferColumns(input.rows);
   if (!columns.length) throw new Error("В таблице не найдены колонки");
 
@@ -88,38 +104,48 @@ export async function importSheetRows(input: {
 
   try {
     const columnNames = columns.map((column) => quoteIdentifier(column.sqlName)).join(", ");
-    const placeholders = columns.map(() => "?").join(", ");
-    const insertSql = `INSERT INTO ${quotedTable} (${columnNames}) VALUES (${placeholders})`;
     const batchSize = 60;
+    const statements: ReturnType<typeof db.prepare>[] = [];
     for (let offset = 0; offset < input.rows.length; offset += batchSize) {
-      const statements = input.rows.slice(offset, offset + batchSize).map((row) =>
-        db.prepare(insertSql).bind(...columns.map((column) => toStoredValue(row[column.originalName], column.type)))
-      );
-      await db.batch(statements);
+      const chunk = input.rows.slice(offset, offset + batchSize);
+      const rowPlaceholders = `(${columns.map(() => "?").join(", ")})`;
+      const insertSql = `INSERT INTO ${quotedTable} (${columnNames}) VALUES ${chunk.map(() => rowPlaceholders).join(", ")}`;
+      const values = chunk.flatMap((row) => columns.map((column) => toStoredValue(row[column.originalName], column.type)));
+      statements.push(db.prepare(insertSql).bind(...values));
+      if (statements.length === 10) await db.batch(statements.splice(0));
     }
+    if (statements.length) await db.batch(statements);
 
     const previous = await db.prepare("SELECT table_name FROM metricon_sources WHERE id = ?").bind(input.sourceId).first<{ table_name: string }>();
     await db.prepare(`
       INSERT INTO metricon_sources
-        (id, name, sheet_url, sheet_id, gid, table_name, columns_json, row_count, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        (id, catalog_key, entity, description, name, sheet_url, sheet_id, gid, table_name, columns_json, content_hash, row_count, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
       ON CONFLICT(id) DO UPDATE SET
+        catalog_key = excluded.catalog_key,
+        entity = excluded.entity,
+        description = excluded.description,
         name = excluded.name,
         sheet_url = excluded.sheet_url,
         sheet_id = excluded.sheet_id,
         gid = excluded.gid,
         table_name = excluded.table_name,
         columns_json = excluded.columns_json,
+        content_hash = excluded.content_hash,
         row_count = excluded.row_count,
         updated_at = CURRENT_TIMESTAMP
     `).bind(
       input.sourceId,
+      input.catalogKey || null,
+      input.entity || null,
+      input.description || null,
       input.sourceName,
       input.sheetUrl,
       input.sheetId,
       input.gid,
       tableName,
       JSON.stringify(columns),
+      input.contentHash || "",
       input.rows.length,
     ).run();
 
@@ -134,20 +160,25 @@ export async function importSheetRows(input: {
   return {
     source: {
       id: input.sourceId,
+      catalogKey: input.catalogKey || null,
+      entity: input.entity || null,
+      description: input.description || null,
       name: input.sourceName,
       sheetUrl: input.sheetUrl,
       tableName,
       columns,
+      contentHash: input.contentHash || "",
       rowCount: input.rows.length,
       updatedAt: new Date().toISOString(),
     } satisfies StoredSource,
     rows: input.rows.slice(0, 100),
+    unchanged: false,
   };
 }
 
 export async function getStoredSource(sourceId: string) {
   const row = await getD1().prepare(`
-    SELECT id, name, sheet_url, table_name, columns_json, row_count, updated_at
+    SELECT id, catalog_key, entity, description, name, sheet_url, table_name, columns_json, content_hash, row_count, updated_at
     FROM metricon_sources
     WHERE id = ?
   `).bind(sourceId).first<Record<string, unknown>>();
@@ -156,7 +187,7 @@ export async function getStoredSource(sourceId: string) {
 
 export async function getLatestStoredSource() {
   const row = await getD1().prepare(`
-    SELECT id, name, sheet_url, table_name, columns_json, row_count, updated_at
+    SELECT id, catalog_key, entity, description, name, sheet_url, table_name, columns_json, content_hash, row_count, updated_at
     FROM metricon_sources
     ORDER BY updated_at DESC
     LIMIT 1
@@ -167,12 +198,22 @@ export async function getLatestStoredSource() {
 export async function listStoredSources(limit = 20) {
   const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 50);
   const result = await getD1().prepare(`
-    SELECT id, name, sheet_url, table_name, columns_json, row_count, updated_at
+    SELECT id, catalog_key, entity, description, name, sheet_url, table_name, columns_json, content_hash, row_count, updated_at
     FROM metricon_sources
     ORDER BY updated_at DESC
     LIMIT ${safeLimit}
   `).all<Record<string, unknown>>();
   return (result.results || []).map(parseSource);
+}
+
+export async function getStoredSourceByCatalogKey(catalogKey: string) {
+  const row = await getD1().prepare(`
+    SELECT id, catalog_key, entity, description, name, sheet_url, table_name, columns_json, content_hash, row_count, updated_at
+    FROM metricon_sources
+    WHERE catalog_key = ?
+    LIMIT 1
+  `).bind(catalogKey).first<Record<string, unknown>>();
+  return row ? parseSource(row) : null;
 }
 
 export async function getStoredPreview(source: StoredSource, limit = 100) {
@@ -199,8 +240,18 @@ ${lines.join("\n")}
 Количество строк: ${source.rowCount}`;
 }
 
+export function catalogSchemaForPrompt(sources: StoredSource[]) {
+  return sources.map((source) => `${sourceSchemaForPrompt(source)}\nКаталог: ${source.catalogKey || "ручной источник"}\nСущность: ${source.entity || "не указана"}\nОписание: ${source.description || "нет"}`).join("\n\n");
+}
+
 export async function executeSourceQuery(source: StoredSource, sql: string) {
   ensureSafeStoredTable(source.tableName);
+  const result = await getD1().prepare(`SELECT * FROM (${sql}) AS metricon_result LIMIT 250`).all<Record<string, unknown>>();
+  return result.results || [];
+}
+
+export async function executeCatalogQuery(sources: StoredSource[], sql: string) {
+  sources.forEach((source) => ensureSafeStoredTable(source.tableName));
   const result = await getD1().prepare(`SELECT * FROM (${sql}) AS metricon_result LIMIT 250`).all<Record<string, unknown>>();
   return result.results || [];
 }
