@@ -23,9 +23,15 @@ type CompletionPayload = {
   error?: { message?: string };
 };
 
+type SqlLogicStep = {
+  title: string;
+  detail: string;
+};
+
 type SqlPlan = {
   sql: string;
   explanation: string;
+  logicSteps: SqlLogicStep[];
 };
 
 type DashboardAnalysis = {
@@ -49,6 +55,7 @@ type DashboardAnalysis = {
   followUps: string[];
   sqlQuery?: string;
   sqlExplanation?: string;
+  sqlLogic?: SqlLogicStep[];
   resultRowCount?: number;
 };
 
@@ -94,10 +101,29 @@ async function completeJson(apiKey: string, messages: Array<{ role: "system" | "
   return JSON.parse(content) as unknown;
 }
 
-function isSqlPlan(value: unknown): value is SqlPlan {
+function isSqlPlan(value: unknown): value is { sql: string; explanation: string; logicSteps?: unknown } {
   if (!value || typeof value !== "object") return false;
-  const plan = value as Partial<SqlPlan>;
+  const plan = value as { sql?: unknown; explanation?: unknown; logicSteps?: unknown };
   return typeof plan.sql === "string" && typeof plan.explanation === "string";
+}
+
+function normalizeLogicSteps(value: unknown, explanation: string): SqlLogicStep[] {
+  if (Array.isArray(value)) {
+    const steps = value.filter((item): item is SqlLogicStep => Boolean(
+      item && typeof item === "object"
+      && typeof (item as Partial<SqlLogicStep>).title === "string"
+      && typeof (item as Partial<SqlLogicStep>).detail === "string"
+    )).slice(0, 6).map((item) => ({
+      title: item.title.trim().slice(0, 48),
+      detail: item.detail.trim().slice(0, 180),
+    })).filter((item) => item.title && item.detail);
+    if (steps.length >= 2) return steps;
+  }
+  return [
+    { title: "Интерпретация", detail: explanation.slice(0, 180) },
+    { title: "Проверка безопасности", detail: "Разрешён только один SELECT к активной таблице без операций изменения данных." },
+    { title: "Ограничение результата", detail: "Результат запроса ограничен 250 строками перед аналитикой и визуализацией." },
+  ];
 }
 
 function isDashboardAnalysis(value: unknown): value is DashboardAnalysis {
@@ -124,7 +150,7 @@ async function createSqlPlan(apiKey: string, question: string, schema: string, t
 ${schema}
 
 Правила:
-1. Верни объект {"sql":"string","explanation":"string"}.
+1. Верни объект {"sql":"string","explanation":"string","logicSteps":[{"title":"string","detail":"string"}]}.
 2. sql обязан начинаться с SELECT и обращаться только к таблице "${tableName}".
 3. Запрещены WITH, JOIN, подзапросы к другим таблицам и любые операции изменения данных.
 4. Используй только SQL-имена колонок из схемы. Исходные названия нужны для понимания вопроса.
@@ -133,7 +159,8 @@ ${schema}
 7. Добавляй понятные русские алиасы через AS "Название".
 8. Не добавляй точку с запятой. Ограничивай детальные выборки LIMIT 250.
 9. explanation кратко объясняет, что именно вычисляет запрос, на русском языке.
-10. Не выдумывай отсутствующие поля.`;
+10. logicSteps содержит 3–6 коротких проверяемых этапов: как распознан вопрос, какие поля выбраны, какая агрегация/группировка/сортировка применена и как запрос ограничен. Не раскрывай скрытые рассуждения — только решения, которые можно проверить по SQL.
+11. Не выдумывай отсутствующие поля.`;
   const result = await completeJson(apiKey, [
     { role: "system", content: systemPrompt },
     { role: "user", content: `Вопрос: ${question}` },
@@ -142,6 +169,7 @@ ${schema}
   return {
     sql: validateReadOnlySql(result.sql, tableName),
     explanation: result.explanation,
+    logicSteps: normalizeLogicSteps(result.logicSteps, result.explanation),
   };
 }
 
@@ -205,6 +233,7 @@ ${sqlPlan ? `Выполненный SQL: ${sqlPlan.sql}\nНазначение SQ
       ...result,
       sqlQuery: sqlPlan?.sql,
       sqlExplanation: sqlPlan?.explanation,
+      sqlLogic: sqlPlan?.logicSteps,
       resultRowCount: rows.length,
     });
   } catch (error) {

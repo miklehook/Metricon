@@ -37,7 +37,14 @@ type Analysis = {
   followUps: string[];
   sqlQuery?: string;
   sqlExplanation?: string;
+  sqlLogic?: Array<{ title: string; detail: string }>;
   resultRowCount?: number;
+};
+
+type AgentMessage = {
+  id: string;
+  role: "user" | "agent";
+  text: string;
 };
 
 const demoRows: DataRow[] = [
@@ -75,6 +82,11 @@ const demoAnalysis: Analysis = {
   ],
   followUps: ["Какие месяцы дали наибольший вклад в рост?", "Сравни эффективность каналов", "Где есть аномалии?"],
 };
+
+const demoDialogue: AgentMessage[] = [
+  { id: "demo-user", role: "user", text: "Какие изменения и точки роста самые важные?" },
+  { id: "demo-agent", role: "agent", text: demoAnalysis.summary },
+];
 
 function compact(value: number) {
   return new Intl.NumberFormat("ru-RU", { notation: Math.abs(value) >= 10_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(value);
@@ -321,6 +333,8 @@ export default function DataPilot() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"overview" | "data">("overview");
   const [displayMode, setDisplayMode] = useState<"chart" | "text">(demoAnalysis.viewMode);
+  const [dialogue, setDialogue] = useState<AgentMessage[]>(demoDialogue);
+  const [sqlCopied, setSqlCopied] = useState(false);
   const columns = Object.keys(rows[0] || {}).slice(0, 8);
 
   useEffect(() => {
@@ -336,6 +350,7 @@ export default function DataPilot() {
         setSourceRowCount(result.source.rowCount);
         setAnalysis(preview);
         setDisplayMode(preview.viewMode);
+        setDialogue([{ id: "restored-source", role: "agent", text: `Источник «${result.source.name}» восстановлен. Задайте вопрос — я сформирую и покажу SQL-запрос.` }]);
       })
       .catch(() => undefined);
     return () => { active = false; };
@@ -347,6 +362,10 @@ export default function DataPilot() {
     const preview = localAnalysis(limited, name);
     setRows(limited); setSourceName(name); setAnalysis(preview); setDisplayMode(preview.viewMode);
     setSourceId(database?.id || null); setSourceRowCount(database?.rowCount || limited.length);
+    setDialogue([{ id: `source-${Date.now()}`, role: "agent", text: database
+      ? `Источник «${name}» загружен в SQL-базу. Теперь можно задавать вопросы к данным.`
+      : `Источник «${name}» готов к анализу. Для генерации исполняемого SQL подключите Google Sheets.` }]);
+    setSqlCopied(false);
     setModal(null); setTab("overview"); setError("");
   };
 
@@ -380,7 +399,10 @@ export default function DataPilot() {
   const runAnalysis = async (suggested?: string) => {
     const prompt = suggested || question;
     if (!prompt.trim()) return;
+    const messageId = Date.now();
     setQuestion(prompt); setLoading(true); setError("");
+    setSqlCopied(false);
+    setDialogue((current) => [...current.slice(-7), { id: `user-${messageId}`, role: "user", text: prompt }]);
     try {
       const payload = sourceId ? { question: prompt, sourceId } : { question: prompt, sourceName, rows };
       const response = await fetch("/api/analyze", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
@@ -388,9 +410,35 @@ export default function DataPilot() {
       if (!response.ok) throw new Error(result.error || "AI‑анализ недоступен");
       setAnalysis(result);
       setDisplayMode(result.viewMode === "chart" && result.charts?.length ? "chart" : "text");
+      setDialogue((current) => [...current.slice(-7), { id: `agent-${messageId}`, role: "agent", text: result.summary }]);
       setTab("overview");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось выполнить анализ"); }
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Не удалось выполнить анализ";
+      setError(message);
+      setDialogue((current) => [...current.slice(-7), { id: `agent-error-${messageId}`, role: "agent", text: `Не удалось выполнить запрос: ${message}` }]);
+    }
     finally { setLoading(false); }
+  };
+
+  const visibleSqlLogic = loading && sourceId ? [
+    { title: "Интерпретация вопроса", detail: "Определяю метрики, категории, период и ожидаемый вид ответа." },
+    { title: "Сопоставление схемы", detail: "Связываю понятия из вопроса с колонками активной таблицы." },
+    { title: "Формирование SELECT", detail: "Выбираю агрегацию, группировку, сортировку и ограничение результата." },
+    { title: "Проверка безопасности", detail: "Проверяю доступ только к текущей таблице и отсутствие операций изменения данных." },
+  ] : analysis.sqlLogic?.length ? analysis.sqlLogic : [{
+    title: sourceId ? "Ожидание вопроса" : "SQL-режим не подключён",
+    detail: sourceId
+      ? "Введите вопрос в диалоге — здесь появятся проверяемые этапы построения запроса."
+      : "Импортируйте Google Sheets во внутреннюю базу, чтобы агент мог формировать и выполнять SQL.",
+  }];
+  const visibleSql = loading && sourceId
+    ? "-- Metricon формирует и проверяет новый SELECT-запрос…"
+    : analysis.sqlQuery || "-- SQL появится здесь после вопроса к источнику Google Sheets";
+
+  const copySql = async () => {
+    if (!analysis.sqlQuery || loading) return;
+    await navigator.clipboard.writeText(analysis.sqlQuery);
+    setSqlCopied(true);
   };
 
   return (
@@ -424,6 +472,37 @@ export default function DataPilot() {
 
           {error && <div className="error-banner"><b>Не получилось:</b> {error}<button onClick={() => setError("")}>×</button></div>}
 
+          <section className="agent-lab" aria-label="Тестовый стенд SQL-агента">
+            <header className="agent-lab-head"><div><p className="eyebrow">SQL AGENT LAB</p><h2>Диалог и построение запроса</h2></div><span className={sourceId ? "lab-status connected" : "lab-status"}><i />{sourceId ? "SQL подключён" : "Нужен Google Sheets"}</span></header>
+            <div className="agent-lab-grid">
+              <article className="agent-panel dialogue-panel">
+                <div className="agent-panel-head"><span>01</span><div><small>LIVE DIALOGUE</small><h3>Диалог с агентом</h3></div></div>
+                <div className="dialogue-stream" aria-live="polite">
+                  {dialogue.map((message) => <div className={`dialogue-message ${message.role}`} key={message.id}><b>{message.role === "user" ? "ВЫ" : "METRICON"}</b><p>{message.text}</p></div>)}
+                  {loading && <div className="dialogue-message agent processing"><b>METRICON</b><p><span />Анализирую схему и готовлю ответ…</p></div>}
+                </div>
+                <form className="dialogue-compose" onSubmit={(event) => { event.preventDefault(); runAnalysis(); }}>
+                  <input aria-label="Сообщение SQL-агенту" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Спросите данные…" />
+                  <button type="submit" disabled={loading || !question.trim()} aria-label="Отправить вопрос">→</button>
+                </form>
+              </article>
+
+              <article className="agent-panel logic-panel">
+                <div className="agent-panel-head"><span>02</span><div><small>QUERY PLAN</small><h3>Логика формирования</h3></div></div>
+                <ol className="logic-steps">
+                  {visibleSqlLogic.map((step, index) => <li className={loading && sourceId ? "active" : ""} key={`${step.title}-${index}`}><span>{String(index + 1).padStart(2, "0")}</span><div><b>{step.title}</b><p>{step.detail}</p></div></li>)}
+                </ol>
+              </article>
+
+              <article className="agent-panel query-panel">
+                <div className="agent-panel-head"><span>03</span><div><small>EXECUTABLE SQL</small><h3>SQL-запрос</h3></div><button className="copy-sql" type="button" onClick={copySql} disabled={!analysis.sqlQuery || loading}>{sqlCopied ? "Скопировано" : "Копировать"}</button></div>
+                <pre><code>{visibleSql}</code></pre>
+                <footer><span>{analysis.sqlQuery ? "SELECT · ПРОВЕРЕН" : "ОЖИДАНИЕ"}</span><small>{analysis.sqlQuery ? `${analysis.resultRowCount ?? 0} строк в результате` : "Запрос ещё не выполнялся"}</small></footer>
+                {analysis.sqlExplanation && <p className="query-explanation">{analysis.sqlExplanation}</p>}
+              </article>
+            </div>
+          </section>
+
           <article className={`answer-widget ${displayMode}`}>
             <header className="answer-widget-head">
               <div><p className="eyebrow">✦ {intentLabels[analysis.intent]} · {sourceName.toUpperCase()}</p><h2>{displayMode === "chart" ? (analysis.charts.length > 1 ? `${analysis.charts.length} диаграммы по запросу` : analysis.charts[0]?.title || analysis.title) : analysis.title}</h2></div>
@@ -447,7 +526,6 @@ export default function DataPilot() {
               <div className="text-insights">{analysis.insights.slice(0, 4).map((insight) => <section key={insight.title}><i className={insight.priority} /><div><h3>{insight.title}</h3><p>{insight.description}</p></div></section>)}</div>
               <div className="metric-line">{analysis.metrics.slice(0, 4).map((metric) => <span key={metric.label}><small>{metric.label}</small><b>{metric.value}</b></span>)}</div>
             </div>}
-            {analysis.sqlQuery && <section className="sql-audit" aria-label="Выполненный SQL-запрос"><div><span>SQL QUERY</span><small>{analysis.resultRowCount ?? 0} строк в результате</small></div><code>{analysis.sqlQuery}</code>{analysis.sqlExplanation && <p>{analysis.sqlExplanation}</p>}</section>}
             <footer className="analysis-audit"><span><b>Использованы поля:</b> {analysis.usedColumns.join(", ") || "не определены"}</span>{analysis.limitations.length > 0 && <div><b>Ограничения:</b><ul>{analysis.limitations.map((item) => <li key={item}>{item}</li>)}</ul></div>}</footer>
           </article>
 
