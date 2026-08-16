@@ -356,6 +356,8 @@ export default function DataPilot() {
   useEffect(() => {
     let active = true;
     const syncCatalog = async () => {
+      let failed = 0;
+      let firstFailure = "";
       try {
         const statusResponse = await fetch("/api/sync", { cache: "no-store" });
         const status = await readApiResponse(statusResponse);
@@ -393,17 +395,25 @@ export default function DataPilot() {
                 setAnalysis(preview);
                 setDisplayMode(preview.viewMode);
               }
+            } else {
+              failed += 1;
+              if (!firstFailure) firstFailure = result.reason instanceof Error ? result.reason.message : "Неизвестная ошибка синхронизации";
             }
           }
           if (!active) return;
           setSyncMessage(`Синхронизировано ${completed} из ${queue.length}`);
         }
         if (!active) return;
-        setDialogue([{ id: "catalog-synced", role: "agent", text: "Каталог игровых данных синхронизирован с Google Sheets. Я могу объединять таблицы и показывать сформированный SQL." }]);
+        if (failed) {
+          setError(`${failed} из ${queue.length} таблиц не обновлены. ${firstFailure}`);
+          setDialogue([{ id: "catalog-partial", role: "agent", text: `Синхронизация завершена частично: обновлено ${queue.length - failed} из ${queue.length} таблиц.` }]);
+        } else {
+          setDialogue([{ id: "catalog-synced", role: "agent", text: "Каталог игровых данных синхронизирован с Google Sheets. Я могу объединять таблицы и показывать сформированный SQL." }]);
+        }
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "Не удалось синхронизировать каталог");
       } finally {
-        if (active) { setSyncing(false); setSyncMessage("Каталог обновлён"); }
+        if (active) { setSyncing(false); setSyncMessage(failed ? "Синхронизация частичная" : "Каталог обновлён"); }
       }
     };
     syncCatalog();

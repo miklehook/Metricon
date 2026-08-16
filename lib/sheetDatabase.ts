@@ -56,6 +56,13 @@ function toStoredValue(value: DataRow[string], type: StoredColumn["type"]) {
   return String(value);
 }
 
+function sqlLiteral(value: DataRow[string], type: StoredColumn["type"]) {
+  const stored = toStoredValue(value, type);
+  if (stored === null) return "NULL";
+  if (typeof stored === "number") return String(stored);
+  return `'${stored.split("\u0000").join("").replace(/'/g, "''")}'`;
+}
+
 function parseSource(row: Record<string, unknown>): StoredSource {
   return {
     id: String(row.id),
@@ -104,14 +111,12 @@ export async function importSheetRows(input: {
 
   try {
     const columnNames = columns.map((column) => quoteIdentifier(column.sqlName)).join(", ");
-    const batchSize = 60;
+    const batchSize = 100;
     const statements: ReturnType<typeof db.prepare>[] = [];
     for (let offset = 0; offset < input.rows.length; offset += batchSize) {
       const chunk = input.rows.slice(offset, offset + batchSize);
-      const rowPlaceholders = `(${columns.map(() => "?").join(", ")})`;
-      const insertSql = `INSERT INTO ${quotedTable} (${columnNames}) VALUES ${chunk.map(() => rowPlaceholders).join(", ")}`;
-      const values = chunk.flatMap((row) => columns.map((column) => toStoredValue(row[column.originalName], column.type)));
-      statements.push(db.prepare(insertSql).bind(...values));
+      const valuesSql = chunk.map((row) => `(${columns.map((column) => sqlLiteral(row[column.originalName], column.type)).join(", ")})`).join(", ");
+      statements.push(db.prepare(`INSERT INTO ${quotedTable} (${columnNames}) VALUES ${valuesSql}`));
       if (statements.length === 10) await db.batch(statements.splice(0));
     }
     if (statements.length) await db.batch(statements);
