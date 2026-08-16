@@ -164,6 +164,17 @@ export async function getLatestStoredSource() {
   return row ? parseSource(row) : null;
 }
 
+export async function listStoredSources(limit = 20) {
+  const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 50);
+  const result = await getD1().prepare(`
+    SELECT id, name, sheet_url, table_name, columns_json, row_count, updated_at
+    FROM metricon_sources
+    ORDER BY updated_at DESC
+    LIMIT ${safeLimit}
+  `).all<Record<string, unknown>>();
+  return (result.results || []).map(parseSource);
+}
+
 export async function getStoredPreview(source: StoredSource, limit = 100) {
   const tableName = ensureSafeStoredTable(source.tableName);
   const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);

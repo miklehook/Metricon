@@ -3,8 +3,10 @@ import { analysisIntents, analysisResponseKnowledge } from "../../../lib/analysi
 import {
   executeSourceQuery,
   getStoredSource,
+  listStoredSources,
   logSourceQuery,
   sourceSchemaForPrompt,
+  type StoredSource,
 } from "../../../lib/sheetDatabase";
 import { validateReadOnlySql } from "../../../lib/sqlSafety";
 
@@ -34,6 +36,12 @@ type SqlPlan = {
   logicSteps: SqlLogicStep[];
 };
 
+type RequestRoute = {
+  route: "general" | "data";
+  visualization: "chart" | "text";
+  reason: string;
+};
+
 type DashboardAnalysis = {
   intent: typeof analysisIntents[number];
   confidence: "high" | "medium" | "low";
@@ -57,6 +65,8 @@ type DashboardAnalysis = {
   sqlExplanation?: string;
   sqlLogic?: SqlLogicStep[];
   resultRowCount?: number;
+  responseKind?: "general" | "capabilities" | "catalog" | "schema" | "data";
+  routingExplanation?: string;
 };
 
 function providerError(payload: CompletionPayload, fallback: string) {
@@ -143,6 +153,134 @@ function isDashboardAnalysis(value: unknown): value is DashboardAnalysis {
       && Array.isArray(chart.xValues) && typeof chart.reason === "string");
 }
 
+function deterministicRoute(question: string) {
+  const normalized = question.toLowerCase().replace(/ё/g, "е");
+  if (/что\s+(ты|он|агент|metricon)?\s*уме(ешь|ет)|что\s+умеет\s+(агент|metricon)|твои\s+возможности|как\s+ты\s+можешь\s+помочь|кто\s+ты|what\s+can\s+you\s+do/.test(normalized)) return "capabilities" as const;
+  if (/какие\s+(таблиц\w*|источник\w*)\s+.*доступ|список\s+(таблиц|источник)|доступн\w+\s+(таблиц|источник)|(таблиц|источник)\w*\s+доступн|what\s+tables/.test(normalized)) return "catalog" as const;
+  if (/что\s+(содерж\w+|наход\w+)\s+в\s+таблиц|какие\s+данн\w+\s+(содерж\w+|есть)|опиши\s+(таблиц|данн)|какие\s+(колонк|поля)|структур\w+\s+таблиц/.test(normalized)) return "schema" as const;
+  return null;
+}
+
+function textAnalysis(input: {
+  title: string;
+  summary: string;
+  kind: NonNullable<DashboardAnalysis["responseKind"]>;
+  routing: string;
+  metrics?: DashboardAnalysis["metrics"];
+  insights?: DashboardAnalysis["insights"];
+  followUps?: string[];
+  confidence?: DashboardAnalysis["confidence"];
+}): DashboardAnalysis {
+  return {
+    intent: "overview",
+    confidence: input.confidence || "high",
+    usedColumns: [],
+    limitations: [],
+    viewMode: "text",
+    title: input.title,
+    summary: input.summary,
+    metrics: input.metrics || [],
+    charts: [],
+    insights: input.insights || [],
+    followUps: input.followUps || [],
+    responseKind: input.kind,
+    routingExplanation: input.routing,
+    sqlLogic: [
+      { title: "Классификация вопроса", detail: input.routing },
+      { title: "Режим ответа", detail: "Для этого вопроса SQL и диаграмма не требуются — агент отвечает текстом." },
+    ],
+  };
+}
+
+function capabilitiesAnalysis(sourceCount: number) {
+  return textAnalysis({
+    title: "Возможности Metricon",
+    summary: "Я отвечаю на обычные вопросы, объясняю свои возможности, показываю доступные таблицы и их структуру, а по вопросам к данным формирую безопасный SQL и аналитический ответ.",
+    kind: "capabilities",
+    routing: "Распознан справочный вопрос о возможностях агента.",
+    metrics: [
+      { label: "SQL-доступ", value: "SELECT", change: "Только чтение", direction: "neutral" },
+      { label: "Таблиц в базе", value: String(sourceCount), change: "Google Sheets", direction: "neutral" },
+      { label: "Формат ответа", value: "Текст / график", change: "По смыслу вопроса", direction: "neutral" },
+    ],
+    insights: [
+      { title: "Общие вопросы", description: "Могу поддержать простой диалог и ответить на вопрос, не относящийся к загруженным данным.", priority: "medium" },
+      { title: "Навигация по данным", description: "Перечислю доступные таблицы, количество строк, колонки и типы данных.", priority: "medium" },
+      { title: "Аналитика через SQL", description: "Преобразую конкретный вопрос к данным в проверенный SELECT и покажу логику его построения.", priority: "high" },
+      { title: "Диаграммы по необходимости", description: "Строю график только для конкретной статистической задачи: динамики, сравнения, структуры, распределения или связи показателей.", priority: "high" },
+    ],
+    followUps: ["Какие таблицы тебе доступны?", "Какие данные содержатся в таблицах?", "Как ты формируешь SQL?"],
+  });
+}
+
+function catalogAnalysis(sources: StoredSource[], includeColumns: boolean) {
+  if (!sources.length) return textAnalysis({
+    title: includeColumns ? "Данные в базе" : "Доступные таблицы",
+    summary: "Внутренняя база пока пуста. Импортируйте Google Sheets, после чего я покажу таблицу, её поля и смогу отвечать на вопросы к данным.",
+    kind: includeColumns ? "schema" : "catalog",
+    routing: includeColumns ? "Распознан вопрос о содержимом таблиц." : "Распознан вопрос о каталоге доступных таблиц.",
+    followUps: ["Что ты умеешь?"],
+  });
+
+  return textAnalysis({
+    title: includeColumns ? "Данные в доступных таблицах" : "Доступные таблицы",
+    summary: includeColumns
+      ? `В базе доступно ${sources.length} ${sources.length === 1 ? "таблица" : "таблицы"}. Ниже перечислены их объём, поля и типы данных.`
+      : `Внутренняя база содержит ${sources.length} ${sources.length === 1 ? "таблицу" : "таблицы"}. Для анализа используется выбранный в интерфейсе источник.`,
+    kind: includeColumns ? "schema" : "catalog",
+    routing: includeColumns ? "Распознан вопрос о содержимом таблиц." : "Распознан вопрос о каталоге доступных таблиц.",
+    metrics: [
+      { label: "Таблиц", value: String(sources.length), change: "В D1", direction: "neutral" },
+      { label: "Всего строк", value: sources.reduce((sum, source) => sum + source.rowCount, 0).toLocaleString("ru-RU"), change: "Во всех таблицах", direction: "neutral" },
+    ],
+    insights: sources.slice(0, 8).map((source) => ({
+      title: source.name,
+      description: includeColumns
+        ? `${source.rowCount.toLocaleString("ru-RU")} строк · ${source.columns.map((column) => `${column.originalName} (${column.type === "REAL" ? "число" : "текст"})`).join(", ")}`
+        : `${source.rowCount.toLocaleString("ru-RU")} строк · ${source.columns.length} колонок · обновлено ${source.updatedAt.slice(0, 10)}`,
+      priority: "medium" as const,
+    })),
+    followUps: sources.slice(0, 3).map((source) => `Что можно узнать из таблицы «${source.name}»?`),
+  });
+}
+
+function isRequestRoute(value: unknown): value is RequestRoute {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<RequestRoute>;
+  return (item.route === "general" || item.route === "data")
+    && (item.visualization === "chart" || item.visualization === "text")
+    && typeof item.reason === "string";
+}
+
+async function createRequestRoute(apiKey: string, question: string, columns: string[], hasData: boolean) {
+  const result = await completeJson(apiKey, [{
+    role: "system",
+    content: `Ты — маршрутизатор Metricon. Верни только JSON {"route":"general|data","visualization":"chart|text","reason":"string"}.
+
+route=data только если для ответа нужны значения из загруженной таблицы. route=general для приветствий, объяснений, советов и простых вопросов, не связанных с таблицей.
+visualization=chart разрешена только для конкретного статистического вопроса, где график действительно передаёт несколько значений: динамика по времени, сравнение категорий, структура, распределение, корреляция или аномалии. Для одного числа, списка строк, общего обзора без конкретной метрики, справки и обычного диалога всегда visualization=text.
+Данные подключены: ${hasData ? "да" : "нет"}. Доступные поля: ${columns.join(", ") || "нет"}.
+reason — одно короткое проверяемое объяснение на русском языке.`,
+  }, { role: "user", content: question }], 300);
+  if (!isRequestRoute(result)) throw new Error("Агент не смог определить тип вопроса");
+  return result;
+}
+
+async function generalAnalysis(apiKey: string, question: string, routing: string) {
+  const result = await completeJson(apiKey, [{
+    role: "system",
+    content: "Ты — Metricon, дружелюбный аналитический ассистент. Ответь на простой общий вопрос кратко и полезно на русском языке. Не используй данные таблиц и не утверждай, что выполнял SQL. Верни только JSON {\"title\":\"string\",\"answer\":\"string\"}.",
+  }, { role: "user", content: question }], 500) as { title?: unknown; answer?: unknown };
+  if (typeof result.title !== "string" || typeof result.answer !== "string") throw new Error("Агент вернул неполный текстовый ответ");
+  return textAnalysis({
+    title: result.title,
+    summary: result.answer,
+    kind: "general",
+    routing,
+    followUps: ["Что ты умеешь?", "Какие таблицы тебе доступны?"],
+  });
+}
+
 async function createSqlPlan(apiKey: string, question: string, schema: string, tableName: string) {
   const systemPrompt = `Ты — SQL-агент Metricon для SQLite / Cloudflare D1. Преобразуй вопрос пользователя в один безопасный SELECT-запрос и верни только JSON без markdown.
 
@@ -177,19 +315,37 @@ export async function POST(request: Request) {
   try {
     const body = await request.json() as AnalysisRequest;
     const question = body.question?.trim() || "Что самое важное в этих данных?";
+    const directRoute = deterministicRoute(question);
+    if (directRoute === "capabilities") {
+      return Response.json(capabilitiesAnalysis((await listStoredSources()).length));
+    }
+    if (directRoute === "catalog" || directRoute === "schema") {
+      return Response.json(catalogAnalysis(await listStoredSources(), directRoute === "schema"));
+    }
+
+    let source: StoredSource | null = null;
+    let sourceName = body.sourceName || "Таблица";
+    if (body.sourceId) {
+      source = await getStoredSource(body.sourceId);
+      if (!source) return Response.json({ error: "Источник не найден во внутренней базе" }, { status: 404 });
+      sourceName = source.name;
+    }
+
+    const sourceColumns = source
+      ? source.columns.map((column) => column.originalName)
+      : Object.keys(body.rows?.[0] || {});
+    const hasData = Boolean(source || body.rows?.length);
     const apiKey = process.env.GROQ_API_KEY?.trim();
     if (!apiKey) return Response.json({ error: "Groq API key не настроен" }, { status: 503 });
 
-    let rows: Array<Record<string, unknown>>;
-    let sourceName = body.sourceName || "Таблица";
-    let sourceColumns: string[] = [];
-    let sqlPlan: SqlPlan | null = null;
+    const routePlan = await createRequestRoute(apiKey, question, sourceColumns, hasData);
+    if (routePlan.route === "general") {
+      return Response.json(await generalAnalysis(apiKey, question, routePlan.reason));
+    }
 
-    if (body.sourceId) {
-      const source = await getStoredSource(body.sourceId);
-      if (!source) return Response.json({ error: "Источник не найден во внутренней базе" }, { status: 404 });
-      sourceName = source.name;
-      sourceColumns = source.columns.map((column) => column.originalName);
+    let rows: Array<Record<string, unknown>>;
+    let sqlPlan: SqlPlan | null = null;
+    if (source) {
       sqlPlan = await createSqlPlan(apiKey, question, sourceSchemaForPrompt(source), source.tableName);
       rows = await executeSourceQuery(source, sqlPlan.sql);
       await logSourceQuery({
@@ -201,10 +357,12 @@ export async function POST(request: Request) {
     } else {
       rows = body.rows?.slice(0, 250) || [];
       if (!rows.length) return Response.json({ error: "Сначала загрузите данные" }, { status: 400 });
-      sourceColumns = Object.keys(rows[0] || {});
     }
 
     const columns = Object.keys(rows[0] || {});
+    const chartDirective = routePlan.visualization === "chart"
+      ? "Вопрос признан конкретной статистической задачей: выбери 1–3 действительно полезные диаграммы по правилам базы знаний."
+      : "Диаграмма для этого вопроса не нужна: строго верни viewMode=text и charts=[].";
     const systemPrompt = `Ты — агент Metricon и продуктовый аналитик. Используй обе базы знаний ниже как обязательные правила анализа и визуализации. Верни только валидный JSON-объект без markdown и не выдумывай факты.
 
 ${analysisResponseKnowledge}
@@ -215,7 +373,9 @@ ${chartSelectionKnowledge}
 
 Строгая структура ответа: {"intent":"overview|trend|comparison|composition|anomaly|drivers|correlation|distribution|forecast|recommendation|data_quality","confidence":"high|medium|low","usedColumns":["string"],"limitations":["string"],"viewMode":"chart|text","title":"string","summary":"string","metrics":[{"label":"string","value":"string","change":"string","direction":"up|down|neutral"}],"charts":[{"title":"string","type":"bar|line|area|donut|scatter|histogram","labels":["string"],"datasets":[{"label":"string","values":[0]}],"xValues":[0],"reason":"string"}],"insights":[{"title":"string","description":"string","priority":"high|medium|low"}],"followUps":["string"]}.
 
-Для scatter xValues обязателен и совпадает по длине с values; для остальных типов верни xValues=[]. labels и values каждой серии должны совпадать по длине. Если viewMode=chart, верни 1–3 charts; если содержательной диаграммы нет, выбери viewMode=text и charts=[]. Не более 4 metrics, 4 insights и 3 followUps. Все тексты на русском языке.`;
+Для scatter xValues обязателен и совпадает по длине с values; для остальных типов верни xValues=[]. labels и values каждой серии должны совпадать по длине. Если viewMode=chart, верни 1–3 charts; если содержательной диаграммы нет, выбери viewMode=text и charts=[]. Не более 4 metrics, 4 insights и 3 followUps. Все тексты на русском языке.
+
+${chartDirective}`;
     const userPrompt = `Подготовь ответ и дашборд по результату выборки.
 Источник: ${sourceName}
 Вопрос: ${question}
@@ -229,12 +389,17 @@ ${sqlPlan ? `Выполненный SQL: ${sqlPlan.sql}\nНазначение SQ
       { role: "user", content: userPrompt },
     ], 2200);
     if (!isDashboardAnalysis(result)) throw new Error("Groq вернул неполную структуру дашборда");
+    const guardedResult: DashboardAnalysis = routePlan.visualization === "chart"
+      ? result
+      : { ...result, viewMode: "text", charts: [] };
     return Response.json({
-      ...result,
+      ...guardedResult,
       sqlQuery: sqlPlan?.sql,
       sqlExplanation: sqlPlan?.explanation,
       sqlLogic: sqlPlan?.logicSteps,
       resultRowCount: rows.length,
+      responseKind: "data",
+      routingExplanation: routePlan.reason,
     });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Не удалось выполнить анализ" }, { status: 500 });

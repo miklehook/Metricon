@@ -39,6 +39,8 @@ type Analysis = {
   sqlExplanation?: string;
   sqlLogic?: Array<{ title: string; detail: string }>;
   resultRowCount?: number;
+  responseKind?: "general" | "capabilities" | "catalog" | "schema" | "data";
+  routingExplanation?: string;
 };
 
 type AgentMessage = {
@@ -431,9 +433,17 @@ export default function DataPilot() {
       ? "Введите вопрос в диалоге — здесь появятся проверяемые этапы построения запроса."
       : "Импортируйте Google Sheets во внутреннюю базу, чтобы агент мог формировать и выполнять SQL.",
   }];
+  const sqlNotRequired = Boolean(analysis.responseKind && analysis.responseKind !== "data");
   const visibleSql = loading && sourceId
     ? "-- Metricon формирует и проверяет новый SELECT-запрос…"
-    : analysis.sqlQuery || "-- SQL появится здесь после вопроса к источнику Google Sheets";
+    : analysis.sqlQuery || (sqlNotRequired
+      ? `-- SQL не требуется\n-- ${analysis.routingExplanation || "Агент отвечает в текстовом режиме"}`
+      : "-- SQL появится здесь после вопроса к источнику Google Sheets");
+  const agentModeLabel = loading
+    ? "Маршрутизация…"
+    : sqlNotRequired
+      ? "Текстовый режим"
+      : sourceId ? "SQL подключён" : "Нужен Google Sheets";
 
   const copySql = async () => {
     if (!analysis.sqlQuery || loading) return;
@@ -473,7 +483,7 @@ export default function DataPilot() {
           {error && <div className="error-banner"><b>Не получилось:</b> {error}<button onClick={() => setError("")}>×</button></div>}
 
           <section className="agent-lab" aria-label="Тестовый стенд SQL-агента">
-            <header className="agent-lab-head"><div><p className="eyebrow">SQL AGENT LAB</p><h2>Диалог и построение запроса</h2></div><span className={sourceId ? "lab-status connected" : "lab-status"}><i />{sourceId ? "SQL подключён" : "Нужен Google Sheets"}</span></header>
+            <header className="agent-lab-head"><div><p className="eyebrow">SQL AGENT LAB</p><h2>Диалог и построение запроса</h2></div><span className={sourceId || sqlNotRequired ? "lab-status connected" : "lab-status"}><i />{agentModeLabel}</span></header>
             <div className="agent-lab-grid">
               <article className="agent-panel dialogue-panel">
                 <div className="agent-panel-head"><span>01</span><div><small>LIVE DIALOGUE</small><h3>Диалог с агентом</h3></div></div>
@@ -497,7 +507,7 @@ export default function DataPilot() {
               <article className="agent-panel query-panel">
                 <div className="agent-panel-head"><span>03</span><div><small>EXECUTABLE SQL</small><h3>SQL-запрос</h3></div><button className="copy-sql" type="button" onClick={copySql} disabled={!analysis.sqlQuery || loading}>{sqlCopied ? "Скопировано" : "Копировать"}</button></div>
                 <pre><code>{visibleSql}</code></pre>
-                <footer><span>{analysis.sqlQuery ? "SELECT · ПРОВЕРЕН" : "ОЖИДАНИЕ"}</span><small>{analysis.sqlQuery ? `${analysis.resultRowCount ?? 0} строк в результате` : "Запрос ещё не выполнялся"}</small></footer>
+                <footer><span>{analysis.sqlQuery ? "SELECT · ПРОВЕРЕН" : sqlNotRequired ? "SQL НЕ ТРЕБУЕТСЯ" : "ОЖИДАНИЕ"}</span><small>{analysis.sqlQuery ? `${analysis.resultRowCount ?? 0} строк в результате` : sqlNotRequired ? "Текстовый ответ" : "Запрос ещё не выполнялся"}</small></footer>
                 {analysis.sqlExplanation && <p className="query-explanation">{analysis.sqlExplanation}</p>}
               </article>
             </div>
