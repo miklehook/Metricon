@@ -11,6 +11,7 @@ import {
   catalogSchemaForPrompt,
   executeCatalogQuery,
   getStoredSource,
+  listCatalogSources,
   listStoredSources,
   logSourceQuery,
   type StoredSource,
@@ -153,6 +154,18 @@ function normalizeLogicSteps(value: unknown, explanation: string): SqlLogicStep[
   ];
 }
 
+function exactJoinMapForPrompt(sources: StoredSource[]) {
+  const keys = ["client_id", "session_id", "game_launch_id"];
+  const lines = keys.flatMap((key) => {
+    const references = sources.flatMap((source) => {
+      const column = source.columns.find((item) => item.originalName === key);
+      return column ? [`"${source.tableName}"."${column.sqlName}"`] : [];
+    });
+    return references.length > 1 ? [`- ${key}: ${references.join(" = ")}`] : [];
+  });
+  return lines.length ? lines.join("\n") : "- Общих бизнес-ключей между выбранными таблицами нет.";
+}
+
 function isDashboardAnalysis(value: unknown): value is DashboardAnalysis {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<DashboardAnalysis>;
@@ -218,7 +231,7 @@ function capabilitiesAnalysis(sourceCount: number) {
     routing: "Распознан справочный вопрос о возможностях агента.",
     metrics: [
       { label: "SQL-доступ", value: "SELECT", change: "Только чтение", direction: "neutral" },
-      { label: "Таблиц в базе", value: `${sourceCount}/${metriconDataCatalog.length}`, change: "Google Sheets", direction: "neutral" },
+      { label: "Источников в базе", value: String(sourceCount), change: "Каталог + загрузки", direction: "neutral" },
       { label: "Формат ответа", value: "Текст / график", change: "По смыслу вопроса", direction: "neutral" },
     ],
     insights: [
@@ -240,11 +253,13 @@ function catalogAnalysis(sources: StoredSource[], includeColumns: boolean) {
     followUps: ["Что ты умеешь?"],
   });
 
+  const catalogCount = sources.filter((source) => source.id.startsWith("catalog:")).length;
+  const uploadedCount = sources.length - catalogCount;
   return textAnalysis({
     title: includeColumns ? "Данные в доступных таблицах" : "Доступные таблицы",
     summary: includeColumns
       ? `В базе доступно ${sources.length} ${sources.length === 1 ? "таблица" : "таблицы"}. Ниже перечислены их объём, поля и типы данных.`
-      : `Внутренняя база содержит ${sources.length} из ${metriconDataCatalog.length} настроенных таблиц: ${sources.map((source) => `«${source.name}»`).join(", ")}. Агент может объединять их по client_id, session_id и game_launch_id.`,
+      : `Внутренняя база содержит ${catalogCount} из ${metriconDataCatalog.length} таблиц основного каталога${uploadedCount ? ` и ${uploadedCount} загруженных пользователем источников` : ""}: ${sources.map((source) => `«${source.name}»`).join(", ")}. Агент может объединять их по client_id, session_id и game_launch_id.`,
     kind: includeColumns ? "schema" : "catalog",
     routing: includeColumns ? "Распознан вопрос о содержимом таблиц." : "Распознан вопрос о каталоге доступных таблиц.",
     metrics: [
@@ -309,12 +324,15 @@ ${catalogSchemaForPrompt(sources)}
 Бизнес-связи:
 ${metriconRelationships.map((rule) => `- ${rule}`).join("\n")}
 
+Точная карта физических колонок для JOIN:
+${exactJoinMapForPrompt(sources)}
+
 ${knowledge}
 
 Правила:
 1. Верни объект {"sql":"string","explanation":"string","logicSteps":[{"title":"string","detail":"string"}]}.
 2. sql обязан начинаться с SELECT и обращаться только к этим физическим таблицам: ${tableNames.map((name) => `"${name}"`).join(", ")}.
-3. JOIN разрешён между таблицами каталога только по client_id, session_id и game_launch_id согласно бизнес-связям. WITH и любые операции изменения данных запрещены.
+3. JOIN между основной базой и загруженным Excel разрешён только по совпадающим client_id, session_id и game_launch_id согласно точной карте физических колонок. Если общего ключа нет, не выдумывай связь: сравни независимые агрегаты или явно укажи ограничение. WITH и любые операции изменения данных запрещены.
 4. Используй только SQL-имена колонок из схемы. Исходные названия нужны для понимания вопроса.
 5. Для REAL используй SUM, AVG, MIN, MAX и арифметику без лишнего CAST.
 6. Для категорий и дат используй GROUP BY и ORDER BY, когда это нужно вопросу.
@@ -351,7 +369,7 @@ export async function POST(request: Request) {
         followUps: ["Покажи, какие знания ты запомнил", "Какие таблицы тебе доступны?"],
       }));
     }
-    const sources = await listStoredSources(50);
+    const [sources, catalogSources] = await Promise.all([listStoredSources(50), listCatalogSources()]);
     const knowledge = agentKnowledgePrompt(await listAgentKnowledge());
     const directRoute = deterministicRoute(question);
     if (directRoute === "capabilities") {
@@ -377,8 +395,18 @@ export async function POST(request: Request) {
       selectedSource = await getStoredSource(body.sourceId);
       if (!selectedSource) return Response.json({ error: "Источник не найден во внутренней базе" }, { status: 404 });
     }
-    const querySources = sources.length ? sources : selectedSource ? [selectedSource] : [];
-    const sourceName = querySources.length > 1 ? `Каталог Metricon · ${querySources.length} таблиц` : selectedSource?.name || body.sourceName || "Таблица";
+    const querySources = selectedSource && !selectedSource.id.startsWith("catalog:")
+      ? [selectedSource, ...catalogSources]
+      : catalogSources.length
+        ? catalogSources
+        : selectedSource
+          ? [selectedSource]
+          : [];
+    const sourceName = selectedSource && !selectedSource.id.startsWith("catalog:")
+      ? `${selectedSource.name} + база Metricon · ${querySources.length} таблиц`
+      : querySources.length > 1
+        ? `Каталог Metricon · ${querySources.length} таблиц`
+        : selectedSource?.name || body.sourceName || "Таблица";
 
     const sourceColumns = querySources.length
       ? Array.from(new Set(querySources.flatMap((source) => source.columns.map((column) => column.originalName))) )

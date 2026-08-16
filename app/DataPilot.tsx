@@ -427,7 +427,7 @@ export default function DataPilot() {
     setRows(limited); setSourceName(name); setAnalysis(preview); setDisplayMode(preview.viewMode);
     setSourceId(database?.id || null); setSourceRowCount(database?.rowCount || limited.length);
     setDialogue([{ id: `source-${Date.now()}`, role: "agent", text: database
-      ? `Источник «${name}» загружен в SQL-базу. Теперь можно задавать вопросы к данным.`
+      ? `Источник «${name}» загружен в SQL-базу. Я буду анализировать его вместе с 11 таблицами каталога Metricon и смогу объединять данные по общим ключам.`
       : `Источник «${name}» готов к анализу. Для генерации исполняемого SQL подключите Google Sheets.` }]);
     setSqlCopied(false);
     setModal(null); setTab("overview"); setError("");
@@ -437,14 +437,25 @@ export default function DataPilot() {
     if (!file) return;
     setLoading(true); setError("");
     try {
-      if (file.name.toLowerCase().endsWith(".csv")) acceptRows(parseCsv(await file.text()), file.name);
+      let parsedRows: DataRow[];
+      if (file.name.toLowerCase().endsWith(".csv")) parsedRows = parseCsv(await file.text());
       else {
         await loadSheetJs();
         if (!window.XLSX) throw new Error("Модуль Excel недоступен");
         const workbook = window.XLSX.read(await file.arrayBuffer());
         const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-        acceptRows(window.XLSX.utils.sheet_to_json(firstSheet, { defval: null, raw: true }), file.name);
+        parsedRows = window.XLSX.utils.sheet_to_json(firstSheet, { defval: null, raw: true });
       }
+      const limitedRows = parsedRows.slice(0, 5000);
+      if (!limitedRows.length) throw new Error("Файл не содержит строк с данными");
+      const response = await fetch("/api/upload", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sourceName: file.name, rows: limitedRows }),
+      });
+      const result = await readApiResponse(response);
+      if (!response.ok) throw new Error(result.error || "Не удалось сохранить файл в SQL-базе");
+      acceptRows(limitedRows, result.sourceName, { id: result.sourceId, rowCount: result.rowCount });
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось прочитать файл"); }
     finally { setLoading(false); if (fileInput.current) fileInput.current.value = ""; }
   };
@@ -611,7 +622,7 @@ export default function DataPilot() {
       <input ref={fileInput} hidden type="file" accept=".xlsx,.xls,.csv" onChange={(event) => handleFile(event.target.files?.[0])} />
       {modal && <dialog open className="modal-backdrop" aria-label="Добавить данные"><section className="modal">
         <button className="modal-close" onClick={() => setModal(null)}>×</button>
-        {modal === "source" ? <><p className="eyebrow">НОВЫЙ ИСТОЧНИК</p><h2>Откуда взять данные?</h2><p className="modal-copy">Google Sheets сохраняется во внутренней SQL-базе. Excel и CSV анализируются в текущей сессии.</p><div className="modal-options">
+        {modal === "source" ? <><p className="eyebrow">НОВЫЙ ИСТОЧНИК</p><h2>Откуда взять данные?</h2><p className="modal-copy">Google Sheets, Excel и CSV сохраняются во внутренней SQL-базе и анализируются совместно с каталогом Metricon.</p><div className="modal-options">
           <button onClick={() => fileInput.current?.click()}><b>XLS</b><span><strong>Excel или CSV</strong><small>.xlsx, .xls, .csv · до 5 000 строк</small></span><i>→</i></button>
           <button onClick={() => { setModal("sheets"); setError(""); }}><b>GS</b><span><strong>Google Sheets → SQL</strong><small>Импорт во внутреннюю базу · до 5 000 строк</small></span><i>→</i></button>
         </div></> : <><p className="eyebrow">GOOGLE SHEETS</p><h2>Добавьте ссылку</h2><p className="modal-copy">Включите доступ «Все, у кого есть ссылка» — редактирование не требуется.</p><label className="url-field"><span>Ссылка на таблицу</span><input value={sheetUrl} onChange={(event) => setSheetUrl(event.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" /></label><button className="modal-submit" onClick={importSheet} disabled={loading || !sheetUrl}>{loading ? "Загружаю…" : "Импортировать таблицу"}</button><button className="text-button" onClick={() => setModal("source")}>← Назад к источникам</button></>}

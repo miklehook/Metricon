@@ -211,6 +211,16 @@ export async function listStoredSources(limit = 20) {
   return (result.results || []).map(parseSource);
 }
 
+export async function listCatalogSources() {
+  const result = await getD1().prepare(`
+    SELECT id, catalog_key, entity, description, name, sheet_url, table_name, columns_json, content_hash, row_count, updated_at
+    FROM metricon_sources
+    WHERE id LIKE 'catalog:%'
+    ORDER BY catalog_key
+  `).all<Record<string, unknown>>();
+  return (result.results || []).map(parseSource);
+}
+
 export async function getStoredSourceByCatalogKey(catalogKey: string) {
   const row = await getD1().prepare(`
     SELECT id, catalog_key, entity, description, name, sheet_url, table_name, columns_json, content_hash, row_count, updated_at
