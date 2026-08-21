@@ -26,7 +26,7 @@ Metricon превращает таблицы в интерактивный ан�
 
 Базовые правила агента описаны в [`knowledge/METRICON_AGENT_KNOWLEDGE.md`](knowledge/METRICON_AGENT_KNOWLEDGE.md).
 Описание бизнес-групп разделено на файлы в [`knowledge/business-groups/`](knowledge/business-groups/) и напрямую подключается к системным промптам NEXUS и CIPHER. При импорте неизвестной таблицы NEXUS запрашивает назначение, гранулярность, ключи и группу. Для существующей группы описание добавляется в её runtime-MD, для новой бизнес-сущности создаётся отдельный MD-документ в D1; актуальную версию можно получить через `/api/table-knowledge?group=<id>&format=md`.
-Бизнес-требования к продукту оформлены как самостоятельный HTML-документ: [`public/docs/metricon-business-requirements.html`](public/docs/metricon-business-requirements.html).
+Бизнес-требования к продукту оформлены как самостоятельный HTML-документ: [`public/docs/metricon-business-requirements.html`](public/docs/metricon-business-requirements.html), опубликованный по маршруту `/business-requirements`.
 
 ## Локальный запуск
 
