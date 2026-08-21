@@ -1,7 +1,7 @@
 import { metriconDataCatalog } from "../metriconDataCatalog";
 import type { StoredSource } from "../sheetDatabase";
 import { completeJson } from "./provider";
-import type { DashboardAnalysis, RequestRoute, SearchBrief } from "./types";
+import type { DashboardAnalysis, RequestRoute } from "./types";
 
 export function deterministicNexusRoute(question: string) {
   const normalized = question.toLowerCase().replace(/ё/g, "е");
@@ -82,19 +82,84 @@ export function catalogAnalysis(sources: StoredSource[], includeColumns: boolean
   });
 }
 
-function isStringArray(value: unknown): value is string[] { return Array.isArray(value) && value.every((item) => typeof item === "string"); }
-function isSearchBrief(value: unknown): value is SearchBrief {
-  if (!value || typeof value !== "object") return false;
-  const item = value as Partial<SearchBrief>;
-  return typeof item.objective === "string" && isStringArray(item.metrics) && isStringArray(item.dimensions)
-    && isStringArray(item.filters) && typeof item.timeContext === "string" && isStringArray(item.candidateFields)
-    && isStringArray(item.candidateSourceIds);
+function asRecord(value: unknown) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
-function isRequestRoute(value: unknown): value is RequestRoute {
-  if (!value || typeof value !== "object") return false;
-  const item = value as Partial<RequestRoute>;
-  return (item.route === "general" || item.route === "data") && (item.visualization === "chart" || item.visualization === "text")
-    && typeof item.reason === "string" && isSearchBrief(item.searchBrief);
+
+function stringList(value: unknown) {
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean);
+  if (typeof value === "string") return value.split(/[,;\n]/).map((item) => item.trim()).filter(Boolean);
+  return [];
+}
+
+function inferSourceIds(question: string, sources: StoredSource[]) {
+  const normalized = question.toLowerCase().replace(/ё/g, "е");
+  const requestedSuffixes = new Set<string>();
+  if (/заверш|пройден|очк|уров/.test(normalized)) requestedSuffixes.add("completed_games");
+  if (/сесси|вход.*систем|систем.*вход/.test(normalized)) requestedSuffixes.add("sessions");
+  if (/запуск.*игр|игр.*запуск|длительн.*игр|игр.*длительн/.test(normalized)) requestedSuffixes.add("game_launches");
+  if (/лог|хронолог|статус.*сесси|сесси.*статус/.test(normalized)) requestedSuffixes.add("session_status_logs");
+  if (/клиент|пользовател|регион|возраст|подпис/.test(normalized)) requestedSuffixes.add("clients");
+  const gameSuffix = /светоцикл/.test(normalized) ? "lightcycles" : /диск/.test(normalized) ? "disc_wars" : /меч/.test(normalized) ? "sword_battle" : "";
+  if (/недоступ|причин|блокир|бан/.test(normalized)) {
+    if (gameSuffix) requestedSuffixes.add(`unavailable_${gameSuffix}`);
+    else ["unavailable_lightcycles", "unavailable_disc_wars", "unavailable_sword_battle"].forEach((suffix) => requestedSuffixes.add(suffix));
+  } else if (/доступ/.test(normalized)) {
+    if (gameSuffix) requestedSuffixes.add(`access_${gameSuffix}`);
+    else ["access_lightcycles", "access_disc_wars", "access_sword_battle"].forEach((suffix) => requestedSuffixes.add(suffix));
+  }
+
+  const byBusinessRule = sources.filter((source) => Array.from(requestedSuffixes).some((suffix) => source.id === suffix || source.id.endsWith(`:${suffix}`)));
+  if (byBusinessRule.length) return byBusinessRule.slice(0, 6).map((source) => source.id);
+
+  const tokens = normalized.split(/[^a-zа-я0-9_]+/).filter((token) => token.length >= 4);
+  return sources.map((source) => ({
+    source,
+    score: tokens.reduce((score, token) => score + (`${source.name} ${source.entity || ""} ${source.description || ""}`.toLowerCase().replace(/ё/g, "е").includes(token) ? 1 : 0), 0),
+  })).filter((item) => item.score > 0).sort((left, right) => right.score - left.score).slice(0, 4).map((item) => item.source.id);
+}
+
+function normalizeSourceIds(value: unknown, question: string, sources: StoredSource[]) {
+  const normalizedIds = stringList(value).flatMap((requested) => {
+    const source = sources.find((item) => item.id === requested || item.id.endsWith(`:${requested}`) || item.tableName === requested || item.name === requested);
+    return source ? [source.id] : [];
+  });
+  return Array.from(new Set(normalizedIds.length ? normalizedIds : inferSourceIds(question, sources))).slice(0, 6);
+}
+
+function normalizeNexusResult(value: unknown, question: string, sources: StoredSource[], fallbackColumns: string[], hasData: boolean): RequestRoute {
+  const root = asRecord(value);
+  const nested = root.route || root.searchBrief || root.search_brief ? root : asRecord(root.result || root.response);
+  const brief = asRecord(nested.searchBrief || nested.search_brief || nested.brief);
+  const normalizedQuestion = question.toLowerCase().replace(/ё/g, "е");
+  const looksGeneral = /^(привет|здравств|добрый\s+(день|вечер|утро)|спасибо|кто\s+ты|как\s+дела)\b/.test(normalizedQuestion)
+    || /что\s+такое\s+(sql|диаграмм|аналитик)/.test(normalizedQuestion);
+  const route = nested.route === "general" || nested.route === "data"
+    ? nested.route
+    : hasData && !looksGeneral ? "data" : "general";
+  const requestedVisualization = nested.visualization === "chart" || nested.visualization === "text" ? nested.visualization : null;
+  const visualization = requestedVisualization || (/график|диаграм|динамик|тренд|сравн|распредел|корреляц|аномал/.test(normalizedQuestion) ? "chart" : "text");
+  const availableFields = new Set([...fallbackColumns, ...sources.flatMap((source) => source.columns.map((column) => column.originalName))]);
+  const candidateFields = stringList(brief.candidateFields || brief.candidate_fields).filter((field) => availableFields.has(field)).slice(0, 20);
+  const objective = typeof brief.objective === "string" && brief.objective.trim() ? brief.objective.trim() : question;
+  const reason = typeof nested.reason === "string" && nested.reason.trim()
+    ? nested.reason.trim()
+    : route === "data" ? "Вопрос требует поиска и расчёта по доступным данным." : "Вопрос не требует обращения к таблицам.";
+
+  return {
+    route,
+    visualization: route === "data" ? visualization : "text",
+    reason,
+    searchBrief: {
+      objective,
+      metrics: stringList(brief.metrics).slice(0, 8),
+      dimensions: stringList(brief.dimensions).slice(0, 8),
+      filters: stringList(brief.filters).slice(0, 8),
+      timeContext: typeof brief.timeContext === "string" ? brief.timeContext : typeof brief.time_context === "string" ? brief.time_context : "",
+      candidateFields,
+      candidateSourceIds: normalizeSourceIds(brief.candidateSourceIds || brief.candidate_source_ids, question, sources),
+    },
+  };
 }
 
 export async function createNexusBrief(apiKey: string, question: string, sources: StoredSource[], fallbackColumns: string[], hasData: boolean) {
@@ -105,9 +170,11 @@ export async function createNexusBrief(apiKey: string, question: string, sources
     rowCount: source.rowCount,
     fields: source.columns.map((column) => column.originalName),
   }));
-  const result = await completeJson(apiKey, [{
-    role: "system",
-    content: `Ты — NEXUS, диалоговый координатор Metricon. Определи, нужен ли поиск по данным, и подготовь точный бриф для SQL-агента CIPHER. Верни только JSON:
+  let result: unknown = {};
+  try {
+    result = await completeJson(apiKey, [{
+      role: "system",
+      content: `Ты — NEXUS, диалоговый координатор Metricon. Определи, нужен ли поиск по данным, и подготовь точный бриф для SQL-агента CIPHER. Верни только JSON:
 {"route":"general|data","visualization":"chart|text","reason":"string","searchBrief":{"objective":"string","metrics":["string"],"dimensions":["string"],"filters":["string"],"timeContext":"string","candidateFields":["string"],"candidateSourceIds":["string"]}}.
 
 route=data только если нужны значения из таблиц. route=general для приветствий, объяснений, советов и простых вопросов.
@@ -117,9 +184,11 @@ candidateSourceIds содержит точные id только нужных т
 Данные подключены: ${hasData ? "да" : "нет"}.
 Каталог источников: ${JSON.stringify(sourceCatalog)}
 Поля строк без сохранённой схемы: ${fallbackColumns.join(", ") || "нет"}.`,
-  }, { role: "user", content: question }], 450, { model: process.env.GROQ_NEXUS_MODEL || "openai/gpt-oss-20b" });
-  if (!isRequestRoute(result)) throw new Error("NEXUS не смог сформировать поисковый бриф");
-  return result;
+    }, { role: "user", content: question }], 450, { model: process.env.GROQ_NEXUS_MODEL || "openai/gpt-oss-20b" });
+  } catch {
+    result = {};
+  }
+  return normalizeNexusResult(result, question, sources, fallbackColumns, hasData);
 }
 
 export async function generalAnalysis(apiKey: string, question: string, routing: string, knowledge: string) {
