@@ -87,7 +87,8 @@ function isSearchBrief(value: unknown): value is SearchBrief {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<SearchBrief>;
   return typeof item.objective === "string" && isStringArray(item.metrics) && isStringArray(item.dimensions)
-    && isStringArray(item.filters) && typeof item.timeContext === "string" && isStringArray(item.candidateFields);
+    && isStringArray(item.filters) && typeof item.timeContext === "string" && isStringArray(item.candidateFields)
+    && isStringArray(item.candidateSourceIds);
 }
 function isRequestRoute(value: unknown): value is RequestRoute {
   if (!value || typeof value !== "object") return false;
@@ -96,17 +97,27 @@ function isRequestRoute(value: unknown): value is RequestRoute {
     && typeof item.reason === "string" && isSearchBrief(item.searchBrief);
 }
 
-export async function createNexusBrief(apiKey: string, question: string, columns: string[], hasData: boolean) {
+export async function createNexusBrief(apiKey: string, question: string, sources: StoredSource[], fallbackColumns: string[], hasData: boolean) {
+  const sourceCatalog = sources.map((source) => ({
+    id: source.id,
+    name: source.name,
+    entity: source.entity || "",
+    rowCount: source.rowCount,
+    fields: source.columns.map((column) => column.originalName),
+  }));
   const result = await completeJson(apiKey, [{
     role: "system",
     content: `Ты — NEXUS, диалоговый координатор Metricon. Определи, нужен ли поиск по данным, и подготовь точный бриф для SQL-агента CIPHER. Верни только JSON:
-{"route":"general|data","visualization":"chart|text","reason":"string","searchBrief":{"objective":"string","metrics":["string"],"dimensions":["string"],"filters":["string"],"timeContext":"string","candidateFields":["string"]}}.
+{"route":"general|data","visualization":"chart|text","reason":"string","searchBrief":{"objective":"string","metrics":["string"],"dimensions":["string"],"filters":["string"],"timeContext":"string","candidateFields":["string"],"candidateSourceIds":["string"]}}.
 
 route=data только если нужны значения из таблиц. route=general для приветствий, объяснений, советов и простых вопросов.
 visualization=chart только для конкретной статистической задачи: динамика, сравнение категорий, структура, распределение, корреляция или аномалии. Для одного числа, списка строк и справки используй text.
-searchBrief передаёт CIPHER проверяемую постановку: цель, метрики, разрезы, фильтры, период и только реально доступные поля-кандидаты.
-Данные подключены: ${hasData ? "да" : "нет"}. Доступные поля: ${columns.join(", ") || "нет"}.`,
-  }, { role: "user", content: question }], 650);
+searchBrief передаёт CIPHER проверяемую постановку: цель, метрики, разрезы, фильтры, период, реально доступные поля и минимальный набор источников.
+candidateSourceIds содержит точные id только нужных таблиц из каталога (обычно 1–3, максимум 6). Не добавляй таблицы «на всякий случай».
+Данные подключены: ${hasData ? "да" : "нет"}.
+Каталог источников: ${JSON.stringify(sourceCatalog)}
+Поля строк без сохранённой схемы: ${fallbackColumns.join(", ") || "нет"}.`,
+  }, { role: "user", content: question }], 450, { model: process.env.GROQ_NEXUS_MODEL || "openai/gpt-oss-20b" });
   if (!isRequestRoute(result)) throw new Error("NEXUS не смог сформировать поисковый бриф");
   return result;
 }
@@ -115,7 +126,7 @@ export async function generalAnalysis(apiKey: string, question: string, routing:
   const result = await completeJson(apiKey, [{
     role: "system",
     content: `Ты — NEXUS, дружелюбный диалоговый агент Metricon. Ответь на простой общий вопрос кратко и полезно на русском языке. Не используй значения таблиц и не утверждай, что запускал CIPHER или SQL. Верни только JSON {"title":"string","answer":"string"}.\n\n${knowledge}`,
-  }, { role: "user", content: question }], 500) as { title?: unknown; answer?: unknown };
+  }, { role: "user", content: question }], 400, { model: process.env.GROQ_NEXUS_MODEL || "openai/gpt-oss-20b" }) as { title?: unknown; answer?: unknown };
   if (typeof result.title !== "string" || typeof result.answer !== "string") throw new Error("NEXUS вернул неполный ответ");
   return textAnalysis({ title: result.title, summary: result.answer, kind: "general", routing, followUps: ["Что умеют агенты?", "Какие таблицы доступны?"] });
 }

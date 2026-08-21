@@ -46,7 +46,8 @@ export async function listAgentKnowledge(limit = 100) {
 
 export function agentKnowledgePrompt(entries: AgentKnowledgeEntry[]) {
   if (!entries.length) return "Дополнительных правил от пользователей пока нет.";
-  return `Дополнительные подтверждённые правила от пользователей:\n${entries.map((entry) => `- ${entry.content}`).join("\n")}`;
+  const compactEntries = entries.slice(0, 20).map((entry) => `- ${entry.content.replace(/\s+/g, " ").trim().slice(0, 500)}`);
+  return `Дополнительные подтверждённые правила от пользователей:\n${compactEntries.join("\n")}`.slice(0, 4500);
 }
 
 export function renderKnowledgeMarkdown(entries: AgentKnowledgeEntry[]) {

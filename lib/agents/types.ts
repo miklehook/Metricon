@@ -7,6 +7,7 @@ export type SearchBrief = {
   filters: string[];
   timeContext: string;
   candidateFields: string[];
+  candidateSourceIds: string[];
 };
 export type RequestRoute = {
   route: "general" | "data";
