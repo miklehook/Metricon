@@ -1,5 +1,6 @@
 import { metriconDataCatalog } from "../metriconDataCatalog";
 import type { StoredSource } from "../sheetDatabase";
+import businessTableGroupsKnowledge from "../../knowledge/METRICON_BUSINESS_TABLE_GROUPS.md?raw";
 import { completeJson } from "./provider";
 import type { DashboardAnalysis, NexusHandoff, RequestRoute, SqlPlan } from "./types";
 
@@ -232,6 +233,9 @@ route=data только если нужны значения из таблиц. 
 visualization=chart только для конкретной статистической задачи: динамика, сравнение категорий, структура, распределение, корреляция или аномалии. Для одного числа, списка строк и справки используй text.
 searchBrief передаёт CIPHER проверяемую постановку: цель, метрики, разрезы, фильтры, период, реально доступные поля и минимальный набор источников.
 candidateSourceIds содержит точные id только нужных таблиц из каталога (обычно 1–3, максимум 6). Не добавляй таблицы «на всякий случай».
+Выбирай источники по следующему системному описанию бизнес-групп и гранулярности:
+${businessTableGroupsKnowledge}
+
 Данные подключены: ${hasData ? "да" : "нет"}.
 Каталог источников: ${JSON.stringify(sourceCatalog)}
 Поля строк без сохранённой схемы: ${fallbackColumns.join(", ") || "нет"}.`,

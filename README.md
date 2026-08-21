@@ -25,6 +25,7 @@ Metricon превращает таблицы в интерактивный ан�
 Синтетические данные находятся в [папке Google Drive](https://drive.google.com/drive/folders/1KGDzFIzMlPr025SDXyVwLGALf-2Wfvo3) и доступны по ссылке только для чтения. Каталог содержит 50 000 клиентов и 11 связанных таблиц: клиенты, доступность трёх премиальных игр, причины недоступности, сессии, запуски игр, завершённые игры и логи статусов.
 
 Базовые правила агента описаны в [`knowledge/METRICON_AGENT_KNOWLEDGE.md`](knowledge/METRICON_AGENT_KNOWLEDGE.md).
+Описание бизнес-групп, гранулярности, связей и правил выбора таблиц находится в [`knowledge/METRICON_BUSINESS_TABLE_GROUPS.md`](knowledge/METRICON_BUSINESS_TABLE_GROUPS.md) и напрямую подключается к системным промптам NEXUS и CIPHER.
 
 ## Локальный запуск
 

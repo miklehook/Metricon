@@ -1,6 +1,7 @@
 import { metriconRelationships } from "../metriconDataCatalog";
 import { catalogSchemaForPrompt, type StoredSource } from "../sheetDatabase";
 import { validateReadOnlySql } from "../sqlSafety";
+import businessTableGroupsKnowledge from "../../knowledge/METRICON_BUSINESS_TABLE_GROUPS.md?raw";
 import { completeJson } from "./provider";
 import type { SearchBrief, SqlLogicStep, SqlPlan } from "./types";
 
@@ -48,6 +49,9 @@ ${catalogSchemaForPrompt(sources)}
 
 Бизнес-связи:
 ${metriconRelationships.map((rule) => `- ${rule}`).join("\n")}
+
+Системное описание бизнес-групп, гранулярности и правил выбора:
+${businessTableGroupsKnowledge}
 
 Точная карта физических колонок для JOIN:
 ${exactJoinMapForPrompt(sources)}
