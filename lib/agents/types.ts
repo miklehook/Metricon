@@ -42,8 +42,22 @@ export type DashboardAnalysis = {
   routingExplanation?: string;
   agentTrace?: AgentTrace[];
 };
+export type NexusHandoff = {
+  mode: "cipher_result" | "direct_answer" | "provided_rows";
+  question: string;
+  objective: string;
+  routingReason: string;
+  presentation: "chart" | "text";
+  sourceNames: string[];
+  resultRowCount: number;
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+  brief: SearchBrief | null;
+  cipher: SqlPlan | null;
+  directAnswer: Pick<DashboardAnalysis, "intent" | "confidence" | "usedColumns" | "limitations" | "title" | "summary" | "metrics" | "insights" | "followUps" | "responseKind" | "routingExplanation" | "sqlLogic"> | null;
+};
 export const metriconAgents = {
-  nexus: { id: "nexus", name: "NEXUS", role: "Диалог, каталог данных и поисковый бриф" },
+  nexus: { id: "nexus", name: "NEXUS", role: "Диалог, координация и передача результатов" },
   cipher: { id: "cipher", name: "CIPHER", role: "Логика SQL и безопасный SELECT" },
   prism: { id: "prism", name: "PRISM", role: "Диаграммы, метрики и текстовые инсайты" },
 } as const;

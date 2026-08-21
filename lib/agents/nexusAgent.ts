@@ -1,7 +1,7 @@
 import { metriconDataCatalog } from "../metriconDataCatalog";
 import type { StoredSource } from "../sheetDatabase";
 import { completeJson } from "./provider";
-import type { DashboardAnalysis, RequestRoute } from "./types";
+import type { DashboardAnalysis, NexusHandoff, RequestRoute, SqlPlan } from "./types";
 
 export function deterministicNexusRoute(question: string) {
   const normalized = question.toLowerCase().replace(/ё/g, "е");
@@ -28,7 +28,8 @@ export function textAnalysis(input: {
     responseKind: input.kind, routingExplanation: input.routing,
     sqlLogic: [
       { title: "NEXUS · Классификация", detail: input.routing },
-      { title: "Режим ответа", detail: "Для этого вопроса CIPHER и PRISM не требуются — NEXUS отвечает текстом." },
+      { title: "CIPHER · Решение", detail: "SQL для этого вопроса не требуется." },
+      { title: "NEXUS → PRISM", detail: "NEXUS передаёт готовый текстовый пакет PRISM для отображения в итоговом виджете." },
     ],
   };
 }
@@ -36,7 +37,7 @@ export function textAnalysis(input: {
 export function capabilitiesAnalysis(sourceCount: number) {
   return textAnalysis({
     title: "Команда агентов Metricon",
-    summary: "NEXUS ведёт диалог и готовит поисковый бриф, CIPHER преобразует его в безопасный SQL, а PRISM выбирает диаграмму и формирует итоговый инсайт.",
+    summary: "NEXUS ведёт диалог и координирует поток: при необходимости передаёт бриф CIPHER, принимает результат SQL и направляет проверенный пакет PRISM. Без SQL NEXUS формирует пакет ответа самостоятельно.",
     kind: "capabilities", routing: "NEXUS распознал справочный вопрос о возможностях системы.",
     metrics: [
       { label: "NEXUS", value: "Диалог", change: "Бриф данных", direction: "neutral" },
@@ -45,9 +46,9 @@ export function capabilitiesAnalysis(sourceCount: number) {
       { label: "Источников", value: String(sourceCount), change: "Каталог + загрузки", direction: "neutral" },
     ],
     insights: [
-      { title: "NEXUS", description: "Отвечает на общие вопросы, знает каталог и превращает вопрос пользователя в структурированный бриф поиска.", priority: "high" },
+      { title: "NEXUS", description: "Отвечает на общие вопросы, знает каталог, формирует бриф и передаёт PRISM результат CIPHER либо собственный no-SQL ответ.", priority: "high" },
       { title: "CIPHER", description: "Выбирает таблицы и поля, строит JOIN и агрегаты, затем проверяет безопасность SQL.", priority: "high" },
-      { title: "PRISM", description: "Получает только результат SQL, выбирает вид диаграммы и пишет текстовый вывод.", priority: "high" },
+      { title: "PRISM", description: "Получает пакет NEXUS, выбирает вид диаграммы или оформляет текстовый ответ в итоговом виджете.", priority: "high" },
     ],
     followUps: ["Какие таблицы тебе доступны?", "Как агенты взаимодействуют?", "Покажи пример SQL-анализа"],
   });
@@ -159,6 +160,56 @@ function normalizeNexusResult(value: unknown, question: string, sources: StoredS
       candidateFields,
       candidateSourceIds: normalizeSourceIds(brief.candidateSourceIds || brief.candidate_source_ids, question, sources),
     },
+  };
+}
+
+function compactHandoffRows(rows: Array<Record<string, unknown>>) {
+  const columns = Object.keys(rows[0] || {}).slice(0, 12);
+  return rows.slice(0, 40).map((row) => Object.fromEntries(columns.map((column) => {
+    const value = row[column];
+    return [column, typeof value === "string" ? value.slice(0, 180) : value];
+  })));
+}
+
+export function createNexusHandoff(input: {
+  question: string;
+  routePlan?: RequestRoute | null;
+  sourceNames?: string[];
+  rows?: Array<Record<string, unknown>>;
+  resultRowCount?: number;
+  sqlPlan?: SqlPlan | null;
+  directAnswer?: DashboardAnalysis | null;
+  routingReason?: string;
+}): NexusHandoff {
+  const compactRows = compactHandoffRows(input.rows || []);
+  const direct = input.directAnswer;
+  const mode = input.sqlPlan ? "cipher_result" : direct ? "direct_answer" : "provided_rows";
+  return {
+    mode,
+    question: input.question,
+    objective: input.routePlan?.searchBrief.objective || direct?.title || input.question,
+    routingReason: input.routingReason || input.routePlan?.reason || direct?.routingExplanation || "NEXUS подготовил пакет для PRISM.",
+    presentation: input.routePlan?.visualization || "text",
+    sourceNames: (input.sourceNames || []).slice(0, 6),
+    resultRowCount: input.resultRowCount ?? input.rows?.length ?? 0,
+    columns: Object.keys(compactRows[0] || {}),
+    rows: compactRows,
+    brief: input.routePlan?.searchBrief || null,
+    cipher: input.sqlPlan || null,
+    directAnswer: direct ? {
+      intent: direct.intent,
+      confidence: direct.confidence,
+      usedColumns: direct.usedColumns,
+      limitations: direct.limitations,
+      title: direct.title,
+      summary: direct.summary,
+      metrics: direct.metrics,
+      insights: direct.insights,
+      followUps: direct.followUps,
+      responseKind: direct.responseKind,
+      routingExplanation: direct.routingExplanation,
+      sqlLogic: direct.sqlLogic,
+    } : null,
   };
 }
 

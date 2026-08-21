@@ -1,6 +1,6 @@
 import { analysisIntents } from "../analysisKnowledge";
 import { completeJson } from "./provider";
-import type { DashboardAnalysis, RequestRoute, SearchBrief, SqlPlan } from "./types";
+import type { DashboardAnalysis, NexusHandoff } from "./types";
 
 function isDashboardAnalysis(value: unknown): value is DashboardAnalysis {
   if (!value || typeof value !== "object") return false;
@@ -16,39 +16,39 @@ function isDashboardAnalysis(value: unknown): value is DashboardAnalysis {
       && Array.isArray(chart.xValues) && typeof chart.reason === "string");
 }
 
-function compactRows(rows: Array<Record<string, unknown>>) {
-  const columns = Object.keys(rows[0] || {}).slice(0, 12);
-  return rows.slice(0, 40).map((row) => Object.fromEntries(columns.map((column) => {
-    const value = row[column];
-    return [column, typeof value === "string" ? value.slice(0, 180) : value];
-  })));
-}
-
 const prismRules = `Правила ответа:
-1. Используй только факты из результата SQL. Не объясняй причины и причинность, если запрос их не доказывает.
+1. Используй только факты из пакета NEXUS. Не объясняй причины и причинность, если переданные данные их не доказывают.
 2. Если результат пуст или неполон, снизь confidence и явно добавь ограничение.
 3. Диаграмма нужна только по команде NEXUS. Время/динамика — line или area; сравнение категорий — bar; доли малого числа категорий — donut; связь двух чисел — scatter; распределение одного числа — histogram.
 4. Не используй donut при множестве категорий и line без временной оси. Для одного числа и табличного списка верни текст.
 5. В каждой диаграмме максимум 12 точек и 3 ряда. labels и values одинаковой длины; scatter требует числовые xValues, для остальных xValues=[].
 6. Заголовок, summary и инсайты должны прямо отвечать на вопрос. Укажи размер полного результата, если он важен. Не делай прогноз без временного ряда.`;
 
+export function presentNexusDirectAnswer(handoff: NexusHandoff): DashboardAnalysis {
+  if (handoff.mode !== "direct_answer" || !handoff.directAnswer) throw new Error("NEXUS не передал PRISM текстовый пакет");
+  return {
+    ...handoff.directAnswer,
+    viewMode: "text",
+    charts: [],
+    routingExplanation: handoff.routingReason,
+    resultRowCount: handoff.resultRowCount,
+    sqlLogic: handoff.directAnswer.sqlLogic || [
+      { title: "NEXUS · Ответ", detail: "NEXUS подготовил фактический текстовый результат без обращения к SQL." },
+      { title: "NEXUS → PRISM", detail: "PRISM получил пакет и подготовил итоговый текстовый виджет." },
+    ],
+  };
+}
+
 export async function createPrismAnalysis(input: {
   apiKey: string;
-  question: string;
-  routePlan: RequestRoute;
-  brief: SearchBrief;
-  sourceName: string;
-  rows: Array<Record<string, unknown>>;
-  resultRowCount: number;
-  sqlPlan: SqlPlan | null;
+  handoff: NexusHandoff;
   knowledge: string;
 }) {
-  const compactedRows = compactRows(input.rows);
-  const columns = Object.keys(compactedRows[0] || {});
-  const chartDirective = input.routePlan.visualization === "chart"
+  const { rows, ...handoffContext } = input.handoff;
+  const chartDirective = input.handoff.presentation === "chart"
     ? "NEXUS признал вопрос статистической задачей: выбери 1–3 действительно полезные диаграммы."
     : "Диаграмма не нужна: строго верни viewMode=text и charts=[].";
-  const systemPrompt = `Ты — PRISM, агент визуализации и инсайтов Metricon. Ты получаешь только бриф NEXUS, проверенный план CIPHER и компактную выборку результата SQL. Выбери представление, сформируй метрики и текстовый вывод. Верни только валидный JSON и не выдумывай факты.
+  const systemPrompt = `Ты — PRISM, агент визуализации и инсайтов Metricon. Ты получаешь единый пакет NEXUS. Он содержит результат CIPHER либо строки, переданные без SQL. Выбери представление, сформируй метрики и текстовый вывод. Верни только валидный JSON и не выдумывай факты.
 
 ${prismRules}
 
@@ -58,17 +58,12 @@ ${input.knowledge}
 
 Для scatter xValues обязателен; для остальных xValues=[]. labels и values совпадают по длине. Не более 3 диаграмм, 4 метрик, 4 инсайтов и 3 продолжений. Все тексты на русском.
 ${chartDirective}`;
-  const userPrompt = `Подготовь ответ по результату SQL.
-Источник: ${input.sourceName}
-Вопрос: ${input.question}
-Бриф NEXUS: ${JSON.stringify(input.brief)}
-${input.sqlPlan ? `SQL CIPHER: ${input.sqlPlan.sql}\nНазначение SQL: ${input.sqlPlan.explanation}` : ""}
-Колонки результата: ${columns.join(", ") || "результат пуст"}
-Полный размер результата: ${input.resultRowCount} строк.
-Компактная выборка для анализа (${compactedRows.length} строк): ${JSON.stringify(compactedRows)}`;
+  const userPrompt = `Подготовь итоговый ответ по пакету NEXUS.
+Контекст передачи: ${JSON.stringify(handoffContext)}
+Компактная выборка (${rows.length} строк): ${JSON.stringify(rows)}`;
   const result = await completeJson(input.apiKey, [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }], 1200, {
     model: process.env.GROQ_PRISM_MODEL || process.env.GROQ_MODEL || "qwen/qwen3.6-27b",
   });
   if (!isDashboardAnalysis(result)) throw new Error("PRISM вернул неполную структуру ответа");
-  return input.routePlan.visualization === "chart" ? result : { ...result, viewMode: "text" as const, charts: [] };
+  return input.handoff.presentation === "chart" ? result : { ...result, viewMode: "text" as const, charts: [] };
 }

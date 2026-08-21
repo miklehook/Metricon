@@ -514,14 +514,14 @@ export default function DataPilot() {
       ? `-- SQL не требуется\n-- ${analysis.routingExplanation || "Агент отвечает в текстовом режиме"}`
       : "-- SQL появится здесь после вопроса к источнику Google Sheets");
   const agentModeLabel = loading
-    ? "NEXUS → CIPHER → PRISM"
+    ? "NEXUS → CIPHER? → NEXUS → PRISM"
     : sqlNotRequired
-      ? "Текстовый режим"
+      ? "NEXUS → PRISM"
       : sqlReady ? "SQL подключён" : syncing ? "Синхронизация…" : "Нужен Google Sheets";
   const agentTrace = analysis.agentTrace || [
-    { id: "nexus" as const, name: "NEXUS" as const, role: "Диалог и поисковый бриф", status: "completed" as const, output: "Готов принять вопрос и проверить каталог данных." },
+    { id: "nexus" as const, name: "NEXUS" as const, role: "Диалог, координация и передача", status: "completed" as const, output: "Готов принять вопрос, проверить каталог и передать PRISM единый пакет результата." },
     { id: "cipher" as const, name: "CIPHER" as const, role: "Логика и SQL", status: "skipped" as const, output: "Ожидает бриф NEXUS." },
-    { id: "prism" as const, name: "PRISM" as const, role: "Диаграммы и инсайты", status: "skipped" as const, output: "Ожидает результат SQL." },
+    { id: "prism" as const, name: "PRISM" as const, role: "Диаграммы и инсайты", status: "skipped" as const, output: "Ожидает пакет NEXUS — с SQL-результатом или без него." },
   ];
 
   const copySql = async () => {
@@ -568,10 +568,10 @@ export default function DataPilot() {
             </div>
             <div className="agent-lab-grid">
               <article className="agent-panel dialogue-panel">
-                <div className="agent-panel-head"><span>01</span><div><small>NEXUS · LIVE DIALOGUE</small><h3>Диалог и поисковый бриф</h3></div></div>
+                <div className="agent-panel-head"><span>01</span><div><small>NEXUS · LIVE COORDINATION</small><h3>Диалог, бриф и передача результата</h3></div></div>
                 <div className="dialogue-stream" aria-live="polite">
                   {dialogue.map((message) => <div className={`dialogue-message ${message.role}`} key={message.id}><b>{message.role === "user" ? "ВЫ" : "NEXUS"}</b><p>{message.text}</p></div>)}
-                  {loading && <div className="dialogue-message agent processing"><b>NEXUS</b><p><span />Передаю бриф команде агентов…</p></div>}
+                  {loading && <div className="dialogue-message agent processing"><b>NEXUS</b><p><span />Готовлю пакет для PRISM, при необходимости подключаю CIPHER…</p></div>}
                 </div>
                 <form className="dialogue-compose" onSubmit={(event) => { event.preventDefault(); runAnalysis(); }}>
                   <input aria-label="Сообщение SQL-агенту" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Спросите данные…" />
@@ -589,7 +589,7 @@ export default function DataPilot() {
               <article className="agent-panel query-panel">
                 <div className="agent-panel-head"><span>03</span><div><small>CIPHER · EXECUTABLE SQL</small><h3>Проверенный SQL-запрос</h3></div><button className="copy-sql" type="button" onClick={copySql} disabled={!analysis.sqlQuery || loading}>{sqlCopied ? "Скопировано" : "Копировать"}</button></div>
                 <pre><code>{visibleSql}</code></pre>
-                <footer><span>{analysis.sqlQuery ? "SELECT · ПРОВЕРЕН" : sqlNotRequired ? "SQL НЕ ТРЕБУЕТСЯ" : "ОЖИДАНИЕ"}</span><small>{analysis.sqlQuery ? `${analysis.resultRowCount ?? 0} строк в результате` : sqlNotRequired ? "Текстовый ответ" : "Запрос ещё не выполнялся"}</small></footer>
+                <footer><span>{analysis.sqlQuery ? "SELECT · ПРОВЕРЕН" : sqlNotRequired ? "SQL НЕ ТРЕБУЕТСЯ" : "ОЖИДАНИЕ"}</span><small>{analysis.sqlQuery ? `${analysis.resultRowCount ?? 0} строк в результате` : sqlNotRequired ? "Пакет NEXUS → PRISM" : "Запрос ещё не выполнялся"}</small></footer>
                 {analysis.sqlExplanation && <p className="query-explanation">{analysis.sqlExplanation}</p>}
               </article>
             </div>

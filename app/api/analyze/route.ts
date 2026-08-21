@@ -1,7 +1,7 @@
 import { agentKnowledgePrompt, extractExplicitKnowledge, listAgentKnowledge, saveAgentKnowledge } from "../../../lib/agentKnowledge";
 import { createCipherSqlPlan } from "../../../lib/agents/cipherAgent";
-import { capabilitiesAnalysis, catalogAnalysis, createNexusBrief, deterministicNexusRoute, generalAnalysis, textAnalysis } from "../../../lib/agents/nexusAgent";
-import { createPrismAnalysis } from "../../../lib/agents/prismAgent";
+import { capabilitiesAnalysis, catalogAnalysis, createNexusBrief, createNexusHandoff, deterministicNexusRoute, generalAnalysis, textAnalysis } from "../../../lib/agents/nexusAgent";
+import { createPrismAnalysis, presentNexusDirectAnswer } from "../../../lib/agents/prismAgent";
 import { metriconAgents, type AgentTrace, type SearchBrief, type SqlPlan } from "../../../lib/agents/types";
 import { executeCatalogQuery, getStoredSource, listCatalogSources, listStoredSources, logSourceQuery, type StoredSource } from "../../../lib/sheetDatabase";
 
@@ -13,13 +13,15 @@ function trace(id: keyof typeof metriconAgents, status: AgentTrace["status"], ou
   return { ...metriconAgents[id], status, output };
 }
 
-function nexusOnly<T extends object>(result: T, output: string) {
+function completeNoSqlFlow(question: string, result: ReturnType<typeof textAnalysis>, output: string) {
+  const handoff = createNexusHandoff({ question, directAnswer: result, routingReason: output });
+  const prismResult = presentNexusDirectAnswer(handoff);
   return {
-    ...result,
+    ...prismResult,
     agentTrace: [
-      trace("nexus", "completed", output),
-      trace("cipher", "skipped", "SQL не требуется для этого вопроса."),
-      trace("prism", "skipped", "Визуализация результата SQL не требуется."),
+      trace("nexus", "completed", `${output} Сформирован текстовый пакет для PRISM.`),
+      trace("cipher", "skipped", "NEXUS определил, что SQL для этого вопроса не требуется."),
+      trace("prism", "completed", "Получен no-SQL пакет NEXUS. Подготовлен итоговый текстовый виджет."),
     ],
   };
 }
@@ -45,7 +47,7 @@ export async function POST(request: Request) {
     const learnedContent = extractExplicitKnowledge(question);
     if (learnedContent) {
       const saved = await saveAgentKnowledge(learnedContent, question);
-      return Response.json(nexusOnly(textAnalysis({
+      return Response.json(completeNoSqlFlow(question, textAnalysis({
         title: "База знаний обновлена",
         summary: `NEXUS запомнил правило: ${saved.content}`,
         kind: "learning",
@@ -58,12 +60,12 @@ export async function POST(request: Request) {
     const [sources, catalogSources, knowledgeEntries] = await Promise.all([listStoredSources(50), listCatalogSources(), listAgentKnowledge(20)]);
     const knowledge = agentKnowledgePrompt(knowledgeEntries);
     const directRoute = deterministicNexusRoute(question);
-    if (directRoute === "capabilities") return Response.json(nexusOnly(capabilitiesAnalysis(sources.length), "Описана команда из трёх агентов."));
+    if (directRoute === "capabilities") return Response.json(completeNoSqlFlow(question, capabilitiesAnalysis(sources.length), "Описана команда из трёх агентов."));
     if (directRoute === "catalog" || directRoute === "schema") {
-      return Response.json(nexusOnly(catalogAnalysis(sources, directRoute === "schema"), "Каталог D1 прочитан без запуска SQL-аналитики."));
+      return Response.json(completeNoSqlFlow(question, catalogAnalysis(sources, directRoute === "schema"), "Каталог D1 прочитан без запуска SQL-аналитики."));
     }
     if (directRoute === "knowledge") {
-      return Response.json(nexusOnly(textAnalysis({
+      return Response.json(completeNoSqlFlow(question, textAnalysis({
         title: "База знаний Metricon",
         summary: knowledgeEntries.length ? `Сохранено ${knowledgeEntries.length} пользовательских правил.` : "Пользовательские правила пока не добавлены. Начните сообщение со слова «Запомни:».",
         kind: "knowledge",
@@ -90,7 +92,7 @@ export async function POST(request: Request) {
     const routePlan = await createNexusBrief(apiKey, question, querySources, allSourceColumns, Boolean(querySources.length || body.rows?.length));
     if (routePlan.route === "general") {
       const result = await generalAnalysis(apiKey, question, routePlan.reason, knowledge);
-      return Response.json(nexusOnly(result, `Бриф: ${routePlan.searchBrief.objective || routePlan.reason}`));
+      return Response.json(completeNoSqlFlow(question, result, `Бриф: ${routePlan.searchBrief.objective || routePlan.reason}`));
     }
 
     let rows: Array<Record<string, unknown>>;
@@ -109,7 +111,15 @@ export async function POST(request: Request) {
     const sourceName = relevantSources.length > 1
       ? `${selectedSource && !selectedSource.id.startsWith("catalog:") ? `${selectedSource.name} + ` : ""}база Metricon · ${relevantSources.length} таблиц`
       : relevantSources[0]?.name || selectedSource?.name || body.sourceName || "Таблица";
-    const prismResult = await createPrismAnalysis({ apiKey, question, routePlan, brief: routePlan.searchBrief, sourceName, rows, resultRowCount: rows.length, sqlPlan, knowledge });
+    const handoff = createNexusHandoff({
+      question,
+      routePlan,
+      sourceNames: relevantSources.length ? relevantSources.map((source) => source.name) : [sourceName],
+      rows,
+      resultRowCount: rows.length,
+      sqlPlan,
+    });
+    const prismResult = await createPrismAnalysis({ apiKey, handoff, knowledge });
     return Response.json({
       ...prismResult,
       sqlQuery: sqlPlan?.sql,
@@ -119,7 +129,9 @@ export async function POST(request: Request) {
       responseKind: "data",
       routingExplanation: routePlan.reason,
       agentTrace: [
-        trace("nexus", "completed", `Бриф: ${routePlan.searchBrief.objective}. Источники: ${relevantSources.map((source) => source.name).join(", ") || "строки веб-формы"}. ${routePlan.reason}`),
+        trace("nexus", "completed", sqlPlan
+          ? `Сформировал бриф, принял от CIPHER результат из ${rows.length} строк и передал проверенный пакет PRISM. Источники: ${relevantSources.map((source) => source.name).join(", ")}.`
+          : `Сформировал бриф и передал PRISM ${rows.length} строк без SQL.`),
         trace("cipher", sqlPlan ? "completed" : "skipped", sqlPlan ? sqlPlan.explanation : "Использованы строки текущей сессии без SQL."),
         trace("prism", "completed", prismResult.viewMode === "chart" ? `Выбрано диаграмм: ${prismResult.charts.length}. Сформирован текстовый инсайт.` : "Выбран текстовый ответ без лишней диаграммы."),
       ],
