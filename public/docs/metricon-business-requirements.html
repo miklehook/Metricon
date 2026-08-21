@@ -157,6 +157,28 @@
     .metric span { color: var(--muted); font-size: 0.86rem; }
     .scenario { margin-top: 14px; padding: 16px 18px; background: rgba(26, 226, 255, 0.045); border: 1px solid rgba(26, 226, 255, 0.18); }
     .scenario b { color: var(--cyan-soft); }
+    .journey-wrap { overflow-x: auto; padding-bottom: 8px; }
+    .journey { min-width: 1020px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+    .journey-stage { position: relative; padding: 17px 15px; border: 1px solid var(--line); background: var(--panel-strong); }
+    .journey-stage:not(:last-child)::after { content: "→"; position: absolute; z-index: 2; top: 22px; right: -12px; color: var(--cyan); font-size: 1.2rem; }
+    .journey-stage .stage-number { color: var(--orange); font: 0.74rem "Russo One", sans-serif; letter-spacing: 0.08em; }
+    .journey-stage h3 { min-height: 2.4em; margin: 8px 0 14px; color: #fff; }
+    .journey-stage dl { margin: 0; }
+    .journey-stage dt { margin-top: 10px; color: var(--cyan-soft); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
+    .journey-stage dd { margin: 2px 0 0; color: #b8d6dd; font-size: 0.88rem; line-height: 1.45; }
+    .agent-map { margin: 26px 0; padding: 22px; border: 1px solid var(--line); background: rgba(1, 8, 12, 0.62); }
+    .diagram-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 9px; }
+    .diagram-row + .diagram-row { margin-top: 16px; }
+    .diagram-node { min-width: 112px; padding: 11px 13px; border: 1px solid var(--line); background: var(--panel-strong); text-align: center; font-weight: 600; }
+    .diagram-node.user { border-color: rgba(255, 138, 53, 0.62); color: #ffe0c8; }
+    .diagram-node.nexus { border-color: var(--cyan); color: var(--cyan-soft); box-shadow: 0 0 16px rgba(26, 226, 255, 0.11); }
+    .diagram-node.cipher { border-color: var(--orange); color: #ffd2b1; }
+    .diagram-node.prism { border-color: #aa7dff; color: #d6c1ff; }
+    .diagram-node.data { border-style: dashed; color: var(--success); }
+    .diagram-arrow { color: var(--cyan); font-size: 1.2rem; }
+    .diagram-branches { display: grid; grid-template-columns: 0.8fr 1.6fr; gap: 14px; margin: 16px 0; }
+    .diagram-branch { padding: 14px; border: 1px solid rgba(26, 226, 255, 0.16); background: rgba(26, 226, 255, 0.035); }
+    .diagram-label { margin-bottom: 11px; color: var(--muted); font-size: 0.76rem; letter-spacing: 0.08em; text-align: center; text-transform: uppercase; }
     footer { padding: 32px 0 52px; border-top: 1px solid var(--line); color: var(--muted); text-align: center; }
     @media (max-width: 920px) {
       .layout { grid-template-columns: 1fr; }
@@ -165,6 +187,7 @@
       .grid-3, .agent-grid { grid-template-columns: 1fr; }
       .flow { grid-template-columns: 1fr; }
       .flow-arrow { transform: rotate(90deg); text-align: center; }
+      .diagram-branches { grid-template-columns: 1fr; }
     }
     @media (max-width: 620px) {
       .shell { width: min(100% - 20px, 1180px); }
@@ -186,7 +209,7 @@
       .table-wrap { border-color: #b9d3da; }
       th { background: #eaf7fa; color: #075c70; }
       td, th { border-color: #d6e5e8; }
-      .flow-item, .scenario { background: #f5fbfc; border-color: #b9d3da; }
+      .flow-item, .scenario, .journey-stage, .agent-map, .diagram-node, .diagram-branch { background: #f5fbfc; border-color: #b9d3da; }
       a { color: #075c70; }
     }
   </style>
@@ -197,9 +220,9 @@
       <p class="eyebrow">Business requirements document · BRD</p>
       <p class="brand" aria-label="Metricon">Metricon</p>
       <h1>Бизнес-требования к интеллектуальному инструменту анализа данных</h1>
-      <p class="lead">Единый документ требований к продукту, который превращает Excel, CSV и Google Sheets в управляемую базу данных, безопасные аналитические запросы, диаграммы и понятные бизнес-инсайты.</p>
+      <p class="lead">Единый документ требований к продукту, который превращает Excel, CSV и подключённый каталог данных в безопасные аналитические запросы, диаграммы и понятные бизнес-инсайты.</p>
       <div class="meta-grid">
-        <div class="meta-card"><span>Версия</span><strong>1.0</strong></div>
+        <div class="meta-card"><span>Версия</span><strong>1.1</strong></div>
         <div class="meta-card"><span>Дата</span><strong>21 августа 2026</strong></div>
         <div class="meta-card"><span>Статус</span><strong>Проект требований</strong></div>
         <div class="meta-card"><span>Продукт</span><strong>Metricon</strong></div>
@@ -215,10 +238,12 @@
         <li><a href="#goals">Цели и KPI</a></li>
         <li><a href="#stakeholders">Пользователи</a></li>
         <li><a href="#scope">Границы продукта</a></li>
+        <li><a href="#actions">Действия пользователя</a></li>
+        <li><a href="#cjm">CJM</a></li>
         <li><a href="#process">Целевой процесс</a></li>
         <li><a href="#functional">Функциональные требования</a></li>
         <li><a href="#agents">Агенты</a></li>
-        <li><a href="#data">Данные и знания</a></li>
+        <li><a href="#data">Данные и качество</a></li>
         <li><a href="#visuals">Визуализация</a></li>
         <li><a href="#nonfunctional">Нефункциональные требования</a></li>
         <li><a href="#acceptance">Критерии приёмки</a></li>
@@ -248,7 +273,7 @@
               <tr><td>Сократить время анализа</td><td>Ответ без ручной подготовки отчёта</td><td>Медианное время от вопроса до результата</td><td>Не более 60 секунд для типового запроса</td></tr>
               <tr><td>Снизить зависимость от SQL-экспертов</td><td>Больше самостоятельных исследований</td><td>Доля запросов, завершённых без помощи аналитика</td><td>Не менее 70%</td></tr>
               <tr><td>Повысить доверие к выводам</td><td>Проверяемая логика расчёта</td><td>Доля SQL-ответов с источниками, логикой и запросом</td><td>100%</td></tr>
-              <tr><td>Ускорить подключение новых данных</td><td>Единый управляемый каталог</td><td>Время регистрации новой таблицы</td><td>До 5 минут после импорта и описания</td></tr>
+              <tr><td>Упростить старт исследования</td><td>Минимум действий до первого вывода</td><td>Время от загрузки файла до первого вопроса</td><td>Не более 2 минут</td></tr>
               <tr><td>Снизить число ошибочных визуализаций</td><td>Диаграммы соответствуют задаче</td><td>Доля диаграмм, принятых без смены типа</td><td>Не менее 85%</td></tr>
             </tbody>
           </table>
@@ -280,12 +305,12 @@
           <div class="card">
             <h3>Входит в первую промышленную область</h3>
             <ul>
-              <li>Импорт Excel, CSV и доступных Google Sheets.</li>
-              <li>Хранение нормализованных источников во внутренней SQL-базе.</li>
-              <li>Каталог таблиц, колонок, бизнес-групп, гранулярности и ключей.</li>
+              <li>Загрузка Excel и CSV в аналитическую сессию.</li>
+              <li>Использование заранее подключённого каталога данных.</li>
+              <li>Просмотр доступных таблиц, колонок и примеров строк.</li>
               <li>Вопросы на естественном языке, безопасный SQL и визуальные ответы.</li>
               <li>Совместный анализ нескольких источников.</li>
-              <li>Самообновляемая база подтверждённых пользовательских знаний.</li>
+              <li>Отображение логики расчёта, SQL и ограничений ответа.</li>
             </ul>
           </div>
           <div class="card">
@@ -294,7 +319,7 @@
               <li>Изменение исходных данных агентом.</li>
               <li>Автоматическое принятие управленческих решений.</li>
               <li>Причинно-следственные выводы без методологического подтверждения.</li>
-              <li>Работа с закрытыми Google Sheets без настроенной авторизации.</li>
+              <li>Создание и редактирование таблиц во внешних системах.</li>
               <li>Полноценный ETL/MDM-контур и произвольные внешние базы.</li>
               <li>Регламентированная отчётность без отдельной процедуры валидации.</li>
             </ul>
@@ -302,57 +327,103 @@
         </div>
       </section>
 
+      <section id="actions">
+        <h2><span class="num">05</span>Действия пользователя в системе</h2>
+        <div class="grid-3">
+          <div class="card"><h3>Загрузить данные</h3><p>Выбрать Excel или CSV с компьютера и передать его в текущую аналитическую сессию.</p></div>
+          <div class="card"><h3>Выбрать источник</h3><p>Переключиться между загруженным файлом и доступными таблицами подключённого каталога.</p></div>
+          <div class="card"><h3>Изучить состав</h3><p>Посмотреть название источника, колонки, число строк и предварительный обзор данных.</p></div>
+          <div class="card"><h3>Задать общий вопрос</h3><p>Спросить, что умеет Metricon, какие данные доступны и какие задачи можно решить.</p></div>
+          <div class="card"><h3>Запросить анализ</h3><p>Сформулировать метрику, период, фильтр, разрез или сравнение обычным языком.</p></div>
+          <div class="card"><h3>Уточнить постановку</h3><p>Ответить на вопрос NEXUS, если не определены показатель, период или нужный разрез.</p></div>
+          <div class="card"><h3>Проверить расчёт</h3><p>Открыть логику выбора данных, шаги формирования запроса и итоговый SQL.</p></div>
+          <div class="card"><h3>Изучить результат</h3><p>Посмотреть текстовый ответ, ключевые метрики, диаграмму и сформированный инсайт.</p></div>
+          <div class="card"><h3>Продолжить диалог</h3><p>Задать следующий вопрос, изменить фильтр, период, детализацию или форму сравнения.</p></div>
+        </div>
+      </section>
+
+      <section id="cjm">
+        <h2><span class="num">06</span>CJM — путь пользователя</h2>
+        <p>Основной путь отражает движение бизнес-пользователя от появления вопроса до проверяемого вывода и следующего аналитического шага.</p>
+        <div class="journey-wrap">
+          <div class="journey">
+            <article class="journey-stage"><span class="stage-number">Этап 01</span><h3>Вход</h3><dl><dt>Цель</dt><dd>Начать исследование.</dd><dt>Действие</dt><dd>Открывает Metricon.</dd><dt>Ожидание</dt><dd>Понятно, что делать дальше.</dd><dt>Поддержка</dt><dd>Стартовый экран и примеры вопросов.</dd></dl></article>
+            <article class="journey-stage"><span class="stage-number">Этап 02</span><h3>Выбор данных</h3><dl><dt>Цель</dt><dd>Определить источник.</dd><dt>Действие</dt><dd>Выбирает каталог или загружает файл.</dd><dt>Риск</dt><dd>Неясен состав данных.</dd><dt>Поддержка</dt><dd>Колонки, объём и предпросмотр.</dd></dl></article>
+            <article class="journey-stage"><span class="stage-number">Этап 03</span><h3>Постановка</h3><dl><dt>Цель</dt><dd>Сформулировать вопрос.</dd><dt>Действие</dt><dd>Пишет запрос обычным языком.</dd><dt>Риск</dt><dd>Не указан период или показатель.</dd><dt>Поддержка</dt><dd>NEXUS уточняет недостающие параметры.</dd></dl></article>
+            <article class="journey-stage"><span class="stage-number">Этап 04</span><h3>Анализ</h3><dl><dt>Цель</dt><dd>Получить корректный расчёт.</dd><dt>Действие</dt><dd>Наблюдает этапы агентов.</dd><dt>Ожидание</dt><dd>Прозрачность и контроль.</dd><dt>Поддержка</dt><dd>Логика, источники и SQL.</dd></dl></article>
+            <article class="journey-stage"><span class="stage-number">Этап 05</span><h3>Инсайт</h3><dl><dt>Цель</dt><dd>Понять результат.</dd><dt>Действие</dt><dd>Читает текст и диаграмму.</dd><dt>Риск</dt><dd>Вывод без контекста.</dd><dt>Поддержка</dt><dd>Метрики, ограничения и пояснение.</dd></dl></article>
+            <article class="journey-stage"><span class="stage-number">Этап 06</span><h3>Уточнение</h3><dl><dt>Цель</dt><dd>Углубить исследование.</dd><dt>Действие</dt><dd>Меняет фильтр или задаёт следующий вопрос.</dd><dt>Ожидание</dt><dd>Контекст не потерян.</dd><dt>Результат</dt><dd>Новая проверяемая гипотеза.</dd></dl></article>
+          </div>
+        </div>
+      </section>
+
       <section id="process">
-        <h2><span class="num">05</span>Целевой пользовательский процесс</h2>
+        <h2><span class="num">07</span>Целевой пользовательский процесс</h2>
         <div class="flow" aria-label="Процесс анализа данных">
-          <div class="flow-item">Источник</div><div class="flow-arrow">→</div>
-          <div class="flow-item">Каталог</div><div class="flow-arrow">→</div>
-          <div class="flow-item">NEXUS</div><div class="flow-arrow">→</div>
-          <div class="flow-item">Результат</div>
+          <div class="flow-item">Данные</div><div class="flow-arrow">→</div>
+          <div class="flow-item">Вопрос</div><div class="flow-arrow">→</div>
+          <div class="flow-item">Агенты</div><div class="flow-arrow">→</div>
+          <div class="flow-item">Виджет</div>
         </div>
         <ol>
-          <li>Пользователь открывает приложение; настроенные Google Sheets синхронизируются с внутренней базой.</li>
-          <li>Пользователь выбирает таблицу каталога либо загружает Excel/CSV/Google Sheet.</li>
-          <li>Для неизвестной таблицы Metricon запрашивает назначение, бизнес-группу, гранулярность и ключи.</li>
-          <li>Пользователь задаёт вопрос. NEXUS определяет, нужны ли данные, SQL и диаграмма.</li>
-          <li>CIPHER выбирает минимальный набор таблиц, создаёт безопасный <code>SELECT</code> и выполняет его.</li>
-          <li>NEXUS принимает результат CIPHER и передаёт проверенный пакет PRISM.</li>
+          <li>Пользователь открывает приложение и видит доступный каталог данных и форму загрузки файла.</li>
+          <li>Пользователь выбирает источник либо загружает Excel/CSV для текущего исследования.</li>
+          <li>Система показывает состав полей и предварительный обзор, после чего пользователь задаёт вопрос.</li>
+          <li>NEXUS определяет тип запроса, проверяет достаточность постановки и решает, нужен ли SQL.</li>
+          <li>Для запроса по данным CIPHER выбирает минимальный набор источников, создаёт безопасный <code>SELECT</code> и возвращает строки NEXUS.</li>
+          <li>NEXUS формирует единый пакет результата и передаёт его PRISM.</li>
           <li>PRISM выбирает текст, метрики или до трёх диаграмм и формирует инсайт с ограничениями.</li>
-          <li>Пользователь задаёт уточняющий вопрос либо сохраняет подтверждённое новое правило.</li>
+          <li>Пользователь изучает расчёт и продолжает диалог уточняющим вопросом.</li>
         </ol>
       </section>
 
       <section id="functional">
-        <h2><span class="num">06</span>Функциональные требования</h2>
+        <h2><span class="num">08</span>Функциональные требования</h2>
         <div class="table-wrap">
           <table>
             <thead><tr><th>ID</th><th>Требование</th><th>Приоритет</th><th>Критерий результата</th></tr></thead>
             <tbody>
-              <tr><td class="req-id">FR-01</td><td>Система должна импортировать <code>.xlsx</code>, <code>.xls</code>, <code>.csv</code> и Google Sheets через веб-интерфейс.</td><td><span class="tag must">Must</span></td><td>Источник появляется в каталоге с колонками и числом строк.</td></tr>
-              <tr><td class="req-id">FR-02</td><td>При открытии приложения система должна проверять обновления настроенных Google Sheets и загружать только изменившиеся данные.</td><td><span class="tag must">Must</span></td><td>Актуальность и статус синхронизации доступны пользователю.</td></tr>
-              <tr><td class="req-id">FR-03</td><td>Новая таблица не должна использоваться в SQL до подтверждения её бизнес-описания, гранулярности, ключей и группы.</td><td><span class="tag must">Must</span></td><td>NEXUS задаёт уточняющие вопросы и блокирует анализ по догадке.</td></tr>
-              <tr><td class="req-id">FR-04</td><td>Если таблица относится к существующей группе, система должна актуализировать её MD-описание; для новой сущности — создать отдельный MD-документ.</td><td><span class="tag must">Must</span></td><td>Описание сразу доступно NEXUS и CIPHER.</td></tr>
-              <tr><td class="req-id">FR-05</td><td>Пользователь должен иметь возможность спросить о возможностях Metricon, доступных таблицах и составе данных без запуска SQL и диаграммы.</td><td><span class="tag must">Must</span></td><td>Ответ текстовый, релевантный каталогу.</td></tr>
-              <tr><td class="req-id">FR-06</td><td>Для статистического вопроса система должна сформировать поисковый бриф, безопасный SQL, результат и объяснение логики.</td><td><span class="tag must">Must</span></td><td>В интерфейсе отображаются этапы NEXUS/CIPHER/PRISM и SQL.</td></tr>
-              <tr><td class="req-id">FR-07</td><td>SQL должен быть единственным read-only <code>SELECT</code>, использовать только переданную схему и подтверждённые связи.</td><td><span class="tag must">Must</span></td><td>Изменяющие, системные и неподтверждённые запросы отклоняются.</td></tr>
-              <tr><td class="req-id">FR-08</td><td>Загруженные файлы должны анализироваться совместно с внутренним каталогом по совпадающим подтверждённым ключам.</td><td><span class="tag must">Must</span></td><td>Доступны межисточниковые <code>JOIN</code> по разрешённым идентификаторам.</td></tr>
-              <tr><td class="req-id">FR-09</td><td>Диаграмма должна строиться только для конкретного вопроса о динамике, сравнении, структуре, распределении, связи или аномалии.</td><td><span class="tag must">Must</span></td><td>Справочные и простые ответы остаются текстовыми.</td></tr>
-              <tr><td class="req-id">FR-10</td><td>Пользователь должен получать текстовый инсайт справа от диаграммы на широком экране и последовательно под ней на мобильном.</td><td><span class="tag should">Should</span></td><td>Единый адаптивный аналитический виджет.</td></tr>
-              <tr><td class="req-id">FR-11</td><td>Система должна сохранять новое знание только после явной команды пользователя.</td><td><span class="tag must">Must</span></td><td>Вычисленный результат сам по себе не становится правилом.</td></tr>
-              <tr><td class="req-id">FR-12</td><td>При лимите модели система должна уменьшать контекст, соблюдать очередь и повторять запрос с контролируемой задержкой.</td><td><span class="tag should">Should</span></td><td>Пользователь получает понятный статус вместо необработанной ошибки провайдера.</td></tr>
-              <tr><td class="req-id">FR-13</td><td>Пользователь должен иметь возможность скачать актуальные описания знаний и бизнес-групп в Markdown.</td><td><span class="tag should">Should</span></td><td>Доступны экспортируемые MD-документы.</td></tr>
-              <tr><td class="req-id">FR-14</td><td>Система должна журналировать запрос, выбранные источники, SQL, длительность и результат выполнения.</td><td><span class="tag should">Should</span></td><td>Аналитик может воспроизвести и диагностировать запрос.</td></tr>
+              <tr><td class="req-id">FR-01</td><td>Система должна принимать <code>.xlsx</code>, <code>.xls</code> и <code>.csv</code> через веб-интерфейс для текущей аналитической сессии.</td><td><span class="tag must">Must</span></td><td>Пользователь видит колонки, число строк и готовность файла к анализу.</td></tr>
+              <tr><td class="req-id">FR-02</td><td>Пользователь должен выбирать загруженный файл или источник из подключённого каталога и видеть его предварительный обзор.</td><td><span class="tag must">Must</span></td><td>Активный источник и его состав однозначно отображаются.</td></tr>
+              <tr><td class="req-id">FR-03</td><td>Пользователь должен иметь возможность спросить о возможностях Metricon, доступных таблицах и составе данных без запуска SQL и диаграммы.</td><td><span class="tag must">Must</span></td><td>Ответ текстовый и релевантный текущему каталогу.</td></tr>
+              <tr><td class="req-id">FR-04</td><td>Для статистического вопроса система должна сформировать поисковый бриф, безопасный SQL, результат и объяснение логики.</td><td><span class="tag must">Must</span></td><td>В интерфейсе отображаются этапы NEXUS/CIPHER/PRISM и SQL.</td></tr>
+              <tr><td class="req-id">FR-05</td><td>SQL должен быть единственным read-only <code>SELECT</code>, использовать только переданную схему и подтверждённые связи.</td><td><span class="tag must">Must</span></td><td>Изменяющие, системные и неподтверждённые запросы отклоняются.</td></tr>
+              <tr><td class="req-id">FR-06</td><td>Загруженные файлы должны анализироваться совместно с подключённым каталогом по совпадающим подтверждённым ключам.</td><td><span class="tag must">Must</span></td><td>Межисточниковый анализ выполняется только при наличии допустимой связи.</td></tr>
+              <tr><td class="req-id">FR-07</td><td>Диаграмма должна строиться только для конкретного вопроса о динамике, сравнении, структуре, распределении, связи или аномалии.</td><td><span class="tag must">Must</span></td><td>Справочные и простые ответы остаются текстовыми.</td></tr>
+              <tr><td class="req-id">FR-08</td><td>Пользователь должен получать текстовый инсайт справа от диаграммы на широком экране и последовательно под ней на мобильном.</td><td><span class="tag should">Should</span></td><td>Единый адаптивный аналитический виджет.</td></tr>
+              <tr><td class="req-id">FR-09</td><td>При лимите модели система должна уменьшать контекст, соблюдать очередь и повторять запрос с контролируемой задержкой.</td><td><span class="tag should">Should</span></td><td>Пользователь получает понятный статус вместо необработанной ошибки провайдера.</td></tr>
+              <tr><td class="req-id">FR-10</td><td>Система должна журналировать запрос, выбранные источники, SQL, длительность и результат выполнения.</td><td><span class="tag should">Should</span></td><td>Аналитик может воспроизвести и диагностировать запрос.</td></tr>
+              <tr><td class="req-id">FR-11</td><td>Пользователь должен продолжать исследование уточняющим вопросом без повторного описания уже выбранного контекста.</td><td><span class="tag should">Should</span></td><td>Следующий ответ учитывает текущий источник и постановку.</td></tr>
             </tbody>
           </table>
         </div>
       </section>
 
       <section id="agents">
-        <h2><span class="num">07</span>Требования к команде агентов</h2>
+        <h2><span class="num">09</span>Требования к команде агентов</h2>
         <div class="agent-grid">
           <div class="card agent"><span class="tag">Диалог</span><h3>NEXUS</h3><p>Определяет намерение, отвечает на простые вопросы, уточняет постановку, выбирает кандидатов источников и координирует передачу результата.</p></div>
           <div class="card agent"><span class="tag">Данные</span><h3>CIPHER</h3><p>Проверяет схему и гранулярность, формирует логику расчёта, создаёт один безопасный SQL-запрос и возвращает результат NEXUS.</p></div>
           <div class="card agent"><span class="tag">Инсайт</span><h3>PRISM</h3><p>Получает единый пакет, выбирает корректную форму ответа, строит диаграммы и формирует выводы без необоснованной причинности.</p></div>
+        </div>
+        <h3>Схема взаимодействия</h3>
+        <div class="agent-map" role="img" aria-label="Схема взаимодействия пользователя и агентов NEXUS, CIPHER и PRISM">
+          <div class="diagram-row">
+            <div class="diagram-node user">Пользователь</div><div class="diagram-arrow">→</div><div class="diagram-node nexus">NEXUS<br>классификация</div>
+          </div>
+          <div class="diagram-branches">
+            <div class="diagram-branch">
+              <div class="diagram-label">SQL не требуется</div>
+              <div class="diagram-row"><div class="diagram-node nexus">Текстовый пакет</div><div class="diagram-arrow">→</div><div class="diagram-node prism">PRISM</div></div>
+            </div>
+            <div class="diagram-branch">
+              <div class="diagram-label">Нужен анализ данных</div>
+              <div class="diagram-row"><div class="diagram-node nexus">SearchBrief</div><div class="diagram-arrow">→</div><div class="diagram-node cipher">CIPHER</div><div class="diagram-arrow">→</div><div class="diagram-node data">SQL / данные</div><div class="diagram-arrow">→</div><div class="diagram-node nexus">NEXUS handoff</div><div class="diagram-arrow">→</div><div class="diagram-node prism">PRISM</div></div>
+            </div>
+          </div>
+          <div class="diagram-row">
+            <div class="diagram-node prism">Текст / метрики / диаграмма</div><div class="diagram-arrow">→</div><div class="diagram-node user">Итоговый виджет</div><div class="diagram-arrow">→</div><div class="diagram-node user">Пользователь</div>
+          </div>
         </div>
         <h3>Обязательный контракт взаимодействия</h3>
         <p><code>Вопрос → NEXUS SearchBrief → CIPHER SqlPlan → SQL rows → NEXUS handoff → PRISM DashboardAnalysis</code></p>
@@ -365,32 +436,24 @@
       </section>
 
       <section id="data">
-        <h2><span class="num">08</span>Требования к данным и базе знаний</h2>
+        <h2><span class="num">10</span>Требования к данным и качеству</h2>
         <h3>Каталог данных</h3>
         <ul>
-          <li>Для каждого источника хранятся техническое имя, пользовательское название, происхождение, колонки, типы, число строк, статус и время обновления.</li>
-          <li>Для каждой таблицы фиксируются бизнес-группа, назначение, гранулярность строки, бизнес-ключи и допустимые связи.</li>
+          <li>Для каждого доступного источника показываются техническое имя, пользовательское название, происхождение, колонки, типы и число строк.</li>
+          <li>Подключённый каталог предоставляет агентам назначение таблиц, гранулярность, бизнес-ключи и допустимые связи.</li>
           <li>Источники объединяются только по подтверждённым ключам; для игрового каталога это <code>client_id</code>, <code>session_id</code> и <code>game_launch_id</code>.</li>
           <li>Агрегаты разных гранулярностей должны рассчитываться до соединения, чтобы исключить размножение показателей.</li>
         </ul>
-        <h3>Жизненный цикл новой таблицы</h3>
-        <div class="flow" aria-label="Регистрация новой таблицы">
-          <div class="flow-item">Импорт</div><div class="flow-arrow">→</div>
-          <div class="flow-item">Pending</div><div class="flow-arrow">→</div>
-          <div class="flow-item">Описание</div><div class="flow-arrow">→</div>
-          <div class="flow-item">Active</div>
-        </div>
-        <p>Если сведений недостаточно, NEXUS продолжает уточняющий диалог. После подтверждения существующая группа получает новую секцию, а новая бизнес-сущность — отдельное именованное MD-описание. Актуальный набор знаний включается в системный контекст NEXUS и CIPHER.</p>
         <h3>Качество данных</h3>
         <ul>
           <li>Система должна обнаруживать пустые ключи, дубликаты, несовместимые типы и отсутствие обязательных колонок.</li>
           <li>Недостаток данных не должен маскироваться: ответ обязан содержать ограничение или уточняющий вопрос.</li>
-          <li>Источник с ошибкой синхронизации не должен незаметно заменять ранее подтверждённые данные.</li>
+          <li>Файл с несовместимой структурой должен быть отклонён с понятным объяснением и перечнем проблемных полей.</li>
         </ul>
       </section>
 
       <section id="visuals">
-        <h2><span class="num">09</span>Требования к ответам и визуализации</h2>
+        <h2><span class="num">11</span>Требования к ответам и визуализации</h2>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Задача</th><th>Основная форма</th><th>Правило применения</th></tr></thead>
@@ -414,7 +477,7 @@
       </section>
 
       <section id="nonfunctional">
-        <h2><span class="num">10</span>Нефункциональные требования</h2>
+        <h2><span class="num">12</span>Нефункциональные требования</h2>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Категория</th><th>Требование</th></tr></thead>
@@ -433,27 +496,25 @@
       </section>
 
       <section id="acceptance">
-        <h2><span class="num">11</span>Критерии приёмки</h2>
-        <div class="scenario"><b>AC-01 · Подключение данных.</b> Если пользователь загружает корректный Excel/CSV или указывает доступную Google Sheet, источник появляется в каталоге, а строки становятся доступны анализу.</div>
-        <div class="scenario"><b>AC-02 · Неизвестная таблица.</b> Если у таблицы нет описания, NEXUS запрашивает назначение, гранулярность, ключи и группу; CIPHER не выполняет SQL до регистрации.</div>
-        <div class="scenario"><b>AC-03 · Существующая группа.</b> После подтверждения принадлежности таблицы актуальная версия MD-группы содержит её описание и используется в следующем запросе.</div>
-        <div class="scenario"><b>AC-04 · Новая сущность.</b> После подтверждения новой группы создаётся отдельный MD-документ с устойчивым идентификатором и описанием таблицы.</div>
-        <div class="scenario"><b>AC-05 · Простой вопрос.</b> На вопрос «Что ты умеешь?» Metricon отвечает текстом и не строит SQL или диаграмму.</div>
-        <div class="scenario"><b>AC-06 · Статистический вопрос.</b> Для конкретной метрики по данным отображаются поисковый бриф, логика SQL, read-only запрос, результат и релевантная форма визуализации.</div>
-        <div class="scenario"><b>AC-07 · Совместный анализ.</b> Загруженная таблица и каталог объединяются только по реально существующему подтверждённому ключу; при отсутствии ключа система объясняет ограничение.</div>
-        <div class="scenario"><b>AC-08 · Безопасность.</b> Любая попытка сформировать изменяющий SQL отклоняется до выполнения и фиксируется в диагностике.</div>
-        <div class="scenario"><b>AC-09 · Ограничение модели.</b> При временном rate limit пользователь получает статус ожидания/повтора, а не необработанный ответ провайдера.</div>
-        <div class="scenario"><b>AC-10 · Трассируемость.</b> Аналитик может определить, какие источники, правила, SQL и строки результата использовались для ответа.</div>
+        <h2><span class="num">13</span>Критерии приёмки</h2>
+        <div class="scenario"><b>AC-01 · Загрузка файла.</b> Если пользователь загружает корректный Excel/CSV, система показывает колонки, число строк и готовность к анализу.</div>
+        <div class="scenario"><b>AC-02 · Выбор данных.</b> Пользователь может переключиться между файлом и подключённым каталогом и однозначно видит активный источник.</div>
+        <div class="scenario"><b>AC-03 · Простой вопрос.</b> На вопрос «Что ты умеешь?» Metricon отвечает текстом и не строит SQL или диаграмму.</div>
+        <div class="scenario"><b>AC-04 · Статистический вопрос.</b> Для конкретной метрики отображаются поисковый бриф, логика SQL, read-only запрос, результат и релевантная форма визуализации.</div>
+        <div class="scenario"><b>AC-05 · Маршрутизация агентов.</b> Без SQL NEXUS передаёт готовый пакет PRISM напрямую; с SQL результат CIPHER возвращается NEXUS и только затем передаётся PRISM.</div>
+        <div class="scenario"><b>AC-06 · Совместный анализ.</b> Загруженный файл и каталог объединяются только по реально существующему подтверждённому ключу; при отсутствии ключа система объясняет ограничение.</div>
+        <div class="scenario"><b>AC-07 · Безопасность.</b> Любая попытка сформировать изменяющий SQL отклоняется до выполнения и фиксируется в диагностике.</div>
+        <div class="scenario"><b>AC-08 · Трассируемость.</b> Аналитик может определить, какие источники, фильтры, SQL и строки результата использовались для ответа.</div>
       </section>
 
       <section id="risks">
-        <h2><span class="num">12</span>Риски, зависимости и допущения</h2>
+        <h2><span class="num">14</span>Риски, зависимости и допущения</h2>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Риск/зависимость</th><th>Влияние</th><th>Мера управления</th></tr></thead>
             <tbody>
-              <tr><td>Неверное описание новой таблицы</td><td>Ошибочный выбор источника или <code>JOIN</code></td><td>Подтверждение владельцем данных, история изменений, возможность корректировки.</td></tr>
-              <tr><td>Изменение структуры Google Sheet</td><td>Сбой синхронизации или расчёта</td><td>Проверка схемы, статус ошибки и повторная регистрация несовместимых колонок.</td></tr>
+              <tr><td>Несовместимая структура файла</td><td>Невозможность корректно определить поля и типы</td><td>Предварительная проверка формата, понятный список ошибок и рекомендации по исправлению.</td></tr>
+              <tr><td>Неоднозначный пользовательский вопрос</td><td>Неверный показатель, период или разрез</td><td>Обязательное уточнение NEXUS до запуска SQL.</td></tr>
               <tr><td>Лимиты и доступность LLM-провайдера</td><td>Рост времени ответа</td><td>Очередь, компактный контекст, backoff и возможность смены модели.</td></tr>
               <tr><td>Галлюцинация агента</td><td>Недостоверный вывод</td><td>Физическая схема, read-only SQL, проверка ключей, явные ограничения и трассируемость.</td></tr>
               <tr><td>Персональные или чувствительные данные</td><td>Регуляторный и репутационный риск</td><td>Отдельная модель доступа, маскирование, аудит и политика хранения до промышленного подключения.</td></tr>
@@ -463,7 +524,6 @@
         </div>
         <h3>Допущения первой версии</h3>
         <ul>
-          <li>Google Sheets доступны по ссылке или опубликованы; закрытые источники требуют отдельной OAuth-интеграции.</li>
           <li>Пользовательские импорты ограничены 5 000 строками и 64 колонками; лимиты могут пересматриваться после нагрузочного тестирования.</li>
           <li>SQL-выборка ограничена 250 строками, а PRISM получает компактный набор для визуализации.</li>
           <li>Текущий игровой каталог является синтетическим тестовым набором и не подтверждает готовность к обработке реальных персональных данных.</li>
@@ -471,11 +531,11 @@
       </section>
 
       <section id="roadmap">
-        <h2><span class="num">13</span>Этапы реализации</h2>
+        <h2><span class="num">15</span>Этапы реализации</h2>
         <div class="grid-3">
-          <div class="card"><span class="tag must">Этап 1</span><h3>Пилот</h3><p>Импорт таблиц, D1-каталог, NEXUS/CIPHER/PRISM, безопасный SQL, базовые диаграммы, MD-знания и журнал запросов.</p></div>
-          <div class="card"><span class="tag should">Этап 2</span><h3>Управление</h3><p>Роли и доступы, закрытые Google Sheets, версии бизнес-определений, контроль качества и рабочее пространство аналитика.</p></div>
-          <div class="card"><span class="tag could">Этап 3</span><h3>Масштабирование</h3><p>Новые базы и BI-интеграции, семантический слой, расписания, уведомления, командные дэшборды и оценка качества агентов.</p></div>
+          <div class="card"><span class="tag must">Этап 1</span><h3>Пилот</h3><p>Загрузка Excel/CSV, подключённый каталог, NEXUS/CIPHER/PRISM, безопасный SQL, базовые диаграммы и журнал запросов.</p></div>
+          <div class="card"><span class="tag should">Этап 2</span><h3>Управление</h3><p>Роли и доступы, контроль качества, сохранённые аналитические сессии и рабочее пространство аналитика.</p></div>
+          <div class="card"><span class="tag could">Этап 3</span><h3>Масштабирование</h3><p>Корпоративные источники и BI-интеграции, семантический слой, расписания, уведомления и оценка качества агентов.</p></div>
         </div>
         <h3>Условия готовности к промышленному запуску</h3>
         <ul>
@@ -489,7 +549,7 @@
   </div>
 
   <footer>
-    <div class="shell">Metricon · Бизнес-требования · Версия 1.0 · 21.08.2026</div>
+    <div class="shell">Metricon · Бизнес-требования · Версия 1.1 · 21.08.2026</div>
   </footer>
 </body>
 </html>
