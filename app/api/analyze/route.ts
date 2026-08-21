@@ -1,13 +1,14 @@
 import { agentKnowledgePrompt, extractExplicitKnowledge, listAgentKnowledge, saveAgentKnowledge } from "../../../lib/agentKnowledge";
 import { createCipherSqlPlan } from "../../../lib/agents/cipherAgent";
-import { capabilitiesAnalysis, catalogAnalysis, createNexusBrief, createNexusHandoff, deterministicNexusRoute, generalAnalysis, textAnalysis } from "../../../lib/agents/nexusAgent";
+import { capabilitiesAnalysis, catalogAnalysis, createNexusBrief, createNexusHandoff, createTableKnowledgeDraft, deterministicNexusRoute, generalAnalysis, textAnalysis } from "../../../lib/agents/nexusAgent";
 import { createPrismAnalysis, presentNexusDirectAnswer } from "../../../lib/agents/prismAgent";
 import { metriconAgents, type AgentTrace, type SearchBrief, type SqlPlan } from "../../../lib/agents/types";
 import { executeCatalogQuery, getStoredSource, listCatalogSources, listStoredSources, logSourceQuery, type StoredSource } from "../../../lib/sheetDatabase";
+import { getTableKnowledge, listBusinessGroupOptions, listRuntimeBusinessKnowledge, registerTableKnowledge } from "../../../lib/tableKnowledge";
 
 export const runtime = "edge";
 
-type AnalysisRequest = { question?: string; sourceName?: string; sourceId?: string; rows?: Array<Record<string, unknown>> };
+type AnalysisRequest = { question?: string; sourceName?: string; sourceId?: string; rows?: Array<Record<string, unknown>>; registerTableDescription?: boolean };
 
 function trace(id: keyof typeof metriconAgents, status: AgentTrace["status"], output: string): AgentTrace {
   return { ...metriconAgents[id], status, output };
@@ -44,6 +45,52 @@ export async function POST(request: Request) {
   try {
     const body = await request.json() as AnalysisRequest;
     const question = body.question?.trim() || "Что самое важное в этих данных?";
+    let selectedSource: StoredSource | null = null;
+    if (body.sourceId) {
+      selectedSource = await getStoredSource(body.sourceId);
+      if (!selectedSource) return Response.json({ error: "Источник не найден во внутренней базе" }, { status: 404 });
+    }
+    const tableKnowledge = selectedSource && !selectedSource.id.startsWith("catalog:") ? await getTableKnowledge(selectedSource.id) : null;
+    const apiKey = process.env.GROQ_API_KEY?.trim();
+    if (selectedSource && tableKnowledge?.status === "pending") {
+      const groups = await listBusinessGroupOptions();
+      if (!body.registerTableDescription) {
+        return Response.json({ ...completeNoSqlFlow(question, textAnalysis({
+          title: "Нужно описание новой таблицы",
+          summary: `NEXUS обнаружил новую таблицу «${selectedSource.name}». Опишите, какие данные она содержит, что означает одна строка и к какой бизнес-группе относится: ${groups.map((group) => group.name).join(", ")} — либо укажите название новой бизнес-сущности.`,
+          kind: "table_registration",
+          routing: "SQL заблокирован до подтверждения бизнес-смысла новой таблицы.",
+          insights: [{ title: "Распознанные поля", description: selectedSource.columns.map((column) => column.originalName).join(", "), priority: "medium" }],
+          followUps: ["Опишите назначение таблицы, гранулярность строки, ключевые поля и бизнес-группу"],
+        }), "NEXUS запросил обязательное описание новой таблицы."), tableDescriptionStatus: "required" });
+      }
+      if (!apiKey) return Response.json({ error: "Groq API key не настроен" }, { status: 503 });
+      const decision = await createTableKnowledgeDraft({ apiKey, answer: question, source: selectedSource, groups });
+      if (!decision.draft) {
+        return Response.json({ ...completeNoSqlFlow(question, textAnalysis({
+          title: "Уточните описание таблицы",
+          summary: decision.clarification,
+          kind: "table_registration",
+          routing: "NEXUS не стал создавать описание по неподтверждённым догадкам.",
+          followUps: ["Укажите группу, назначение, значение одной строки и ключевые поля"],
+        }), "NEXUS запросил недостающие сведения о таблице."), tableDescriptionStatus: "required" });
+      }
+      const registered = await registerTableKnowledge(selectedSource, decision.draft);
+      return Response.json({ ...completeNoSqlFlow(question, textAnalysis({
+        title: "Описание таблицы сохранено",
+        summary: registered.isNewGroup
+          ? `NEXUS создал новую бизнес-сущность «${registered.groupName}» и Markdown-документ ${registered.markdownFile}. Таблица «${selectedSource.name}» готова к SQL-анализу.`
+          : `NEXUS добавил таблицу «${selectedSource.name}» в группу «${registered.groupName}» и актуализировал ${registered.markdownFile}. Таблица готова к SQL-анализу.`,
+        kind: "table_registration",
+        routing: "Описание подтверждено пользователем и включено в системные знания NEXUS и CIPHER.",
+        metrics: [
+          { label: "Бизнес-группа", value: registered.groupName, change: registered.isNewGroup ? "Новая" : "Существующая", direction: "neutral" },
+          { label: "MD-файл", value: registered.markdownFile, change: "Активен", direction: "neutral" },
+        ],
+        followUps: ["Теперь задайте аналитический вопрос по этой таблице"],
+      }), `Описание зарегистрировано в ${registered.markdownFile}.`), tableDescriptionStatus: "saved" });
+    }
+
     const learnedContent = extractExplicitKnowledge(question);
     if (learnedContent) {
       const saved = await saveAgentKnowledge(learnedContent, question);
@@ -57,7 +104,9 @@ export async function POST(request: Request) {
       }), "Правило сохранено в runtime-базе знаний."));
     }
 
-    const [sources, catalogSources, knowledgeEntries] = await Promise.all([listStoredSources(50), listCatalogSources(), listAgentKnowledge(20)]);
+    const [sources, catalogSources, knowledgeEntries, runtimeBusinessKnowledge] = await Promise.all([
+      listStoredSources(50), listCatalogSources(), listAgentKnowledge(20), listRuntimeBusinessKnowledge(),
+    ]);
     const knowledge = agentKnowledgePrompt(knowledgeEntries);
     const directRoute = deterministicNexusRoute(question);
     if (directRoute === "capabilities") return Response.json(completeNoSqlFlow(question, capabilitiesAnalysis(sources.length), "Описана команда из трёх агентов."));
@@ -75,21 +124,15 @@ export async function POST(request: Request) {
       }), "Прочитана самообновляемая база знаний."));
     }
 
-    let selectedSource: StoredSource | null = null;
-    if (body.sourceId) {
-      selectedSource = await getStoredSource(body.sourceId);
-      if (!selectedSource) return Response.json({ error: "Источник не найден во внутренней базе" }, { status: 404 });
-    }
     const querySources = selectedSource && !selectedSource.id.startsWith("catalog:")
       ? [selectedSource, ...catalogSources]
       : catalogSources.length ? catalogSources : selectedSource ? [selectedSource] : [];
     const allSourceColumns = querySources.length
       ? Array.from(new Set(querySources.flatMap((source) => source.columns.map((column) => column.originalName))))
       : Object.keys(body.rows?.[0] || {});
-    const apiKey = process.env.GROQ_API_KEY?.trim();
     if (!apiKey) return Response.json({ error: "Groq API key не настроен" }, { status: 503 });
 
-    const routePlan = await createNexusBrief(apiKey, question, querySources, allSourceColumns, Boolean(querySources.length || body.rows?.length));
+    const routePlan = await createNexusBrief(apiKey, question, querySources, allSourceColumns, Boolean(querySources.length || body.rows?.length), runtimeBusinessKnowledge);
     if (routePlan.route === "general") {
       const result = await generalAnalysis(apiKey, question, routePlan.reason, knowledge);
       return Response.json(completeNoSqlFlow(question, result, `Бриф: ${routePlan.searchBrief.objective || routePlan.reason}`));
@@ -100,7 +143,7 @@ export async function POST(request: Request) {
     let relevantSources: StoredSource[] = [];
     if (querySources.length) {
       relevantSources = selectRelevantSources(querySources, routePlan.searchBrief);
-      sqlPlan = await createCipherSqlPlan(apiKey, question, routePlan.searchBrief, relevantSources, knowledge);
+      sqlPlan = await createCipherSqlPlan(apiKey, question, routePlan.searchBrief, relevantSources, knowledge, runtimeBusinessKnowledge);
       rows = await executeCatalogQuery(relevantSources, sqlPlan.sql);
       await logSourceQuery({ sourceId: relevantSources.length > 1 ? "catalog" : relevantSources[0].id, question, sql: sqlPlan.sql, resultCount: rows.length });
     } else {

@@ -38,7 +38,7 @@ export type DashboardAnalysis = {
   sqlExplanation?: string;
   sqlLogic?: SqlLogicStep[];
   resultRowCount?: number;
-  responseKind?: "general" | "capabilities" | "catalog" | "schema" | "knowledge" | "learning" | "data";
+  responseKind?: "general" | "capabilities" | "catalog" | "schema" | "knowledge" | "learning" | "table_registration" | "data";
   routingExplanation?: string;
   agentTrace?: AgentTrace[];
 };

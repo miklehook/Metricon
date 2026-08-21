@@ -39,7 +39,7 @@ type Analysis = {
   sqlExplanation?: string;
   sqlLogic?: Array<{ title: string; detail: string }>;
   resultRowCount?: number;
-  responseKind?: "general" | "capabilities" | "catalog" | "schema" | "knowledge" | "learning" | "data";
+  responseKind?: "general" | "capabilities" | "catalog" | "schema" | "knowledge" | "learning" | "table_registration" | "data";
   routingExplanation?: string;
   agentTrace?: Array<{ id: "nexus" | "cipher" | "prism"; name: "NEXUS" | "CIPHER" | "PRISM"; role: string; status: "completed" | "skipped"; output: string }>;
 };
@@ -337,6 +337,7 @@ export default function DataPilot() {
   const [analysis, setAnalysis] = useState<Analysis>(demoAnalysis);
   const [question, setQuestion] = useState("Какие изменения и точки роста самые важные?");
   const [sourceId, setSourceId] = useState<string | null>(null);
+  const [pendingTableDescription, setPendingTableDescription] = useState(false);
   const [sourceRowCount, setSourceRowCount] = useState(demoRows.length);
   const [modal, setModal] = useState<"source" | "sheets" | null>(null);
   const [sheetUrl, setSheetUrl] = useState("");
@@ -421,15 +422,24 @@ export default function DataPilot() {
     return () => { active = false; };
   }, []);
 
-  const acceptRows = (nextRows: DataRow[], name: string, database?: { id: string; rowCount: number }) => {
+  const acceptRows = (nextRows: DataRow[], name: string, database?: {
+    id: string;
+    rowCount: number;
+    requiresDescription?: boolean;
+    businessGroups?: Array<{ id: string; name: string }>;
+  }) => {
     if (!nextRows.length) throw new Error("Файл не содержит строк с данными");
     const limited = nextRows.slice(0, 5000);
     const preview = localAnalysis(limited, name);
     setRows(limited); setSourceName(name); setAnalysis(preview); setDisplayMode(preview.viewMode);
     setSourceId(database?.id || null); setSourceRowCount(database?.rowCount || limited.length);
+    setPendingTableDescription(Boolean(database?.requiresDescription));
     setDialogue([{ id: `source-${Date.now()}`, role: "agent", text: database
-      ? `Источник «${name}» загружен в SQL-базу. Я буду анализировать его вместе с 11 таблицами каталога Metricon и смогу объединять данные по общим ключам.`
+      ? database.requiresDescription
+        ? `NEXUS обнаружил новую таблицу «${name}». Перед анализом опишите, что в ней содержится, что означает одна строка, ключевые поля и бизнес-группу: ${database.businessGroups?.map((group) => group.name).join(", ") || "укажите существующую или новую группу"}.`
+        : `Источник «${name}» загружен в SQL-базу. Я буду анализировать его вместе с 11 таблицами каталога Metricon и смогу объединять данные по общим ключам.`
       : `Источник «${name}» готов к анализу. Для генерации исполняемого SQL подключите Google Sheets.` }]);
+    if (database?.requiresDescription) setQuestion("");
     setSqlCopied(false);
     setModal(null); setTab("overview"); setError("");
   };
@@ -456,7 +466,12 @@ export default function DataPilot() {
       });
       const result = await readApiResponse(response);
       if (!response.ok) throw new Error(result.error || "Не удалось сохранить файл в SQL-базе");
-      acceptRows(limitedRows, result.sourceName, { id: result.sourceId, rowCount: result.rowCount });
+      acceptRows(limitedRows, result.sourceName, {
+        id: result.sourceId,
+        rowCount: result.rowCount,
+        requiresDescription: result.requiresDescription,
+        businessGroups: result.businessGroups,
+      });
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось прочитать файл"); }
     finally { setLoading(false); if (fileInput.current) fileInput.current.value = ""; }
   };
@@ -467,7 +482,12 @@ export default function DataPilot() {
       const response = await fetch("/api/sheets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: sheetUrl }) });
       const result = await readApiResponse(response);
       if (!response.ok) throw new Error(result.error || "Не удалось загрузить таблицу");
-      acceptRows(result.rows, result.sourceName, { id: result.sourceId, rowCount: result.rowCount });
+      acceptRows(result.rows, result.sourceName, {
+        id: result.sourceId,
+        rowCount: result.rowCount,
+        requiresDescription: result.requiresDescription,
+        businessGroups: result.businessGroups,
+      });
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось загрузить таблицу"); }
     finally { setLoading(false); }
   };
@@ -480,11 +500,13 @@ export default function DataPilot() {
     setSqlCopied(false);
     setDialogue((current) => [...current.slice(-7), { id: `user-${messageId}`, role: "user", text: prompt }]);
     try {
-      const payload = sourceId ? { question: prompt, sourceId } : { question: prompt, sourceName, rows };
+      const payload = sourceId ? { question: prompt, sourceId, registerTableDescription: pendingTableDescription } : { question: prompt, sourceName, rows };
       const response = await fetch("/api/analyze", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       const result = await readApiResponse(response);
       if (!response.ok) throw new Error(result.error || "AI‑анализ недоступен");
       setAnalysis(result);
+      if (result.tableDescriptionStatus === "saved") setPendingTableDescription(false);
+      else if (result.tableDescriptionStatus === "required") setPendingTableDescription(true);
       setDisplayMode(result.viewMode === "chart" && result.charts?.length ? "chart" : "text");
       setDialogue((current) => [...current.slice(-7), { id: `agent-${messageId}`, role: "agent", text: result.summary }]);
       setTab("overview");
@@ -553,9 +575,9 @@ export default function DataPilot() {
           <section className="hero-card compact-hero">
             <div><p className="hero-kicker">СПРОСИТЕ ДАННЫЕ</p><h2>От таблицы<br />к ясному решению</h2><p>Задайте вопрос — Metricon сам выберет диаграмму или текстовый ответ.</p></div>
             <div className="prompt-card">
-              <label htmlFor="question">Что вы хотите узнать?</label>
-              <textarea id="question" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Например: почему снизилась прибыль в июле?" />
-              <div><span>{(catalogRowCount || sourceRowCount).toLocaleString("ru-RU")} строк · {catalogSyncedCount || 1} таблиц</span><button onClick={() => runAnalysis()} disabled={loading}>{loading ? (sqlReady ? "Строю SQL…" : "Анализирую…") : "Получить вывод →"}</button></div>
+              <label htmlFor="question">{pendingTableDescription ? "Опишите новую таблицу" : "Что вы хотите узнать?"}</label>
+              <textarea id="question" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder={pendingTableDescription ? "Что означает одна строка, какие данные и ключи содержит таблица, к какой бизнес-группе относится?" : "Например: почему снизилась прибыль в июле?"} />
+              <div><span>{(catalogRowCount || sourceRowCount).toLocaleString("ru-RU")} строк · {catalogSyncedCount || 1} таблиц</span><button onClick={() => runAnalysis()} disabled={loading}>{loading ? (pendingTableDescription ? "Сохраняю описание…" : sqlReady ? "Строю SQL…" : "Анализирую…") : pendingTableDescription ? "Сохранить описание →" : "Получить вывод →"}</button></div>
             </div>
           </section>
 

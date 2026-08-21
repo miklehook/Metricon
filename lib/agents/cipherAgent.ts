@@ -1,7 +1,7 @@
 import { metriconRelationships } from "../metriconDataCatalog";
 import { catalogSchemaForPrompt, type StoredSource } from "../sheetDatabase";
 import { validateReadOnlySql } from "../sqlSafety";
-import businessTableGroupsKnowledge from "../../knowledge/METRICON_BUSINESS_TABLE_GROUPS.md?raw";
+import { staticBusinessGroupKnowledge } from "../businessGroupKnowledge";
 import { completeJson } from "./provider";
 import type { SearchBrief, SqlLogicStep, SqlPlan } from "./types";
 
@@ -37,7 +37,7 @@ function normalizeLogicSteps(value: unknown, explanation: string): SqlLogicStep[
   ];
 }
 
-export async function createCipherSqlPlan(apiKey: string, question: string, brief: SearchBrief, sources: StoredSource[], knowledge: string): Promise<SqlPlan> {
+export async function createCipherSqlPlan(apiKey: string, question: string, brief: SearchBrief, sources: StoredSource[], knowledge: string, runtimeBusinessKnowledge = ""): Promise<SqlPlan> {
   const tableNames = sources.map((source) => source.tableName);
   const systemPrompt = `Ты — CIPHER, специализированный SQL-агент Metricon для SQLite / Cloudflare D1. Получи бриф NEXUS, сформируй один безопасный SELECT и верни только JSON без markdown.
 
@@ -51,7 +51,8 @@ ${catalogSchemaForPrompt(sources)}
 ${metriconRelationships.map((rule) => `- ${rule}`).join("\n")}
 
 Системное описание бизнес-групп, гранулярности и правил выбора:
-${businessTableGroupsKnowledge}
+${staticBusinessGroupKnowledge}
+${runtimeBusinessKnowledge ? `\nПользовательские описания новых таблиц и групп:\n${runtimeBusinessKnowledge}` : ""}
 
 Точная карта физических колонок для JOIN:
 ${exactJoinMapForPrompt(sources)}

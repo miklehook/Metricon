@@ -1,6 +1,7 @@
 import { metriconDataCatalog } from "../metriconDataCatalog";
 import type { StoredSource } from "../sheetDatabase";
-import businessTableGroupsKnowledge from "../../knowledge/METRICON_BUSINESS_TABLE_GROUPS.md?raw";
+import { staticBusinessGroupKnowledge } from "../businessGroupKnowledge";
+import type { TableKnowledgeDraft } from "../tableKnowledge";
 import { completeJson } from "./provider";
 import type { DashboardAnalysis, NexusHandoff, RequestRoute, SqlPlan } from "./types";
 
@@ -214,7 +215,53 @@ export function createNexusHandoff(input: {
   };
 }
 
-export async function createNexusBrief(apiKey: string, question: string, sources: StoredSource[], fallbackColumns: string[], hasData: boolean) {
+export async function createTableKnowledgeDraft(input: {
+  apiKey: string;
+  answer: string;
+  source: StoredSource;
+  groups: Array<{ id: string; name: string; description: string }>;
+}) {
+  try {
+    const result = await completeJson(input.apiKey, [{
+      role: "system",
+      content: `Ты — NEXUS, регистратор новых таблиц Metricon. На основании ответа пользователя определи содержание таблицы и её бизнес-группу. Верни только JSON:
+{"needsClarification":false,"clarification":"","groupId":"existing_id_or_new_slug","groupName":"string","isNewGroup":false,"groupDescription":"string","tableDescription":"string","grain":"что означает одна строка","businessKeys":["column"]}.
+
+Существующие группы: ${JSON.stringify(input.groups)}.
+Таблица: ${input.source.name}. Колонки: ${input.source.columns.map((column) => column.originalName).join(", ")}.
+
+Правила:
+- Если таблица относится к существующей группе, используй её точный groupId и isNewGroup=false.
+- Новую группу создавай только когда содержание не относится ни к одной существующей бизнес-сущности; тогда isNewGroup=true, укажи понятные groupName и groupDescription.
+- Не выдумывай бизнес-смысл, которого нет в ответе пользователя. Если нельзя понять содержание, гранулярность или группу, верни needsClarification=true и один конкретный вопрос в clarification.
+- businessKeys содержит только реально существующие колонки.
+
+Системные описания существующих групп:
+${staticBusinessGroupKnowledge}`,
+    }, { role: "user", content: input.answer }], 650, { model: process.env.GROQ_NEXUS_MODEL || "openai/gpt-oss-20b" }) as Record<string, unknown>;
+    if (result.needsClarification === true) {
+      return { draft: null, clarification: typeof result.clarification === "string" && result.clarification.trim() ? result.clarification.trim() : "Опишите, что означает одна строка таблицы и к какой бизнес-группе она относится." };
+    }
+    const availableColumns = new Set(input.source.columns.map((column) => column.originalName));
+    const draft: TableKnowledgeDraft = {
+      groupId: typeof result.groupId === "string" ? result.groupId.trim() : "",
+      groupName: typeof result.groupName === "string" ? result.groupName.trim() : "",
+      isNewGroup: result.isNewGroup === true,
+      groupDescription: typeof result.groupDescription === "string" ? result.groupDescription.trim() : "",
+      tableDescription: typeof result.tableDescription === "string" ? result.tableDescription.trim() : "",
+      grain: typeof result.grain === "string" ? result.grain.trim() : "",
+      businessKeys: stringList(result.businessKeys).filter((key) => availableColumns.has(key)),
+    };
+    if (!draft.groupName || !draft.tableDescription || !draft.grain || (!draft.groupId && !draft.isNewGroup)) {
+      return { draft: null, clarification: "Укажите бизнес-группу, назначение таблицы и что означает одна её строка." };
+    }
+    return { draft, clarification: "" };
+  } catch {
+    return { draft: null, clarification: "Не удалось однозначно зарегистрировать таблицу. Укажите её бизнес-группу, назначение, гранулярность строки и ключевые поля." };
+  }
+}
+
+export async function createNexusBrief(apiKey: string, question: string, sources: StoredSource[], fallbackColumns: string[], hasData: boolean, runtimeBusinessKnowledge = "") {
   const sourceCatalog = sources.map((source) => ({
     id: source.id,
     name: source.name,
@@ -234,7 +281,8 @@ visualization=chart только для конкретной статистич�
 searchBrief передаёт CIPHER проверяемую постановку: цель, метрики, разрезы, фильтры, период, реально доступные поля и минимальный набор источников.
 candidateSourceIds содержит точные id только нужных таблиц из каталога (обычно 1–3, максимум 6). Не добавляй таблицы «на всякий случай».
 Выбирай источники по следующему системному описанию бизнес-групп и гранулярности:
-${businessTableGroupsKnowledge}
+${staticBusinessGroupKnowledge}
+${runtimeBusinessKnowledge ? `\nПользовательские описания новых таблиц и групп:\n${runtimeBusinessKnowledge}` : ""}
 
 Данные подключены: ${hasData ? "да" : "нет"}.
 Каталог источников: ${JSON.stringify(sourceCatalog)}

@@ -43,3 +43,32 @@ export const metriconAgentKnowledge = sqliteTable("metricon_agent_knowledge", {
 }, (table) => [
   index("idx_metricon_knowledge_status_updated").on(table.status, table.updatedAt),
 ]);
+
+export const metriconBusinessGroups = sqliteTable("metricon_business_groups", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  markdownFile: text("markdown_file").notNull(),
+  isSystem: integer("is_system", { mode: "boolean" }).notNull().default(false),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_metricon_business_groups_updated").on(table.updatedAt),
+]);
+
+export const metriconTableKnowledge = sqliteTable("metricon_table_knowledge", {
+  sourceId: text("source_id").primaryKey(),
+  groupId: text("group_id"),
+  groupName: text("group_name"),
+  tableName: text("table_name").notNull(),
+  description: text("description").notNull().default(""),
+  grain: text("grain").notNull().default(""),
+  businessKeysJson: text("business_keys_json").notNull().default("[]"),
+  markdownContent: text("markdown_content").notNull().default(""),
+  status: text("status").notNull().default("pending"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_metricon_table_knowledge_status").on(table.status, table.updatedAt),
+  index("idx_metricon_table_knowledge_group").on(table.groupId, table.updatedAt),
+]);

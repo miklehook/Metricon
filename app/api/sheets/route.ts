@@ -1,5 +1,6 @@
 import { parseCsv } from "../../../lib/csv";
 import { getLatestStoredSource, getStoredPreview, importSheetRows } from "../../../lib/sheetDatabase";
+import { ensurePendingTableKnowledge, listBusinessGroupOptions } from "../../../lib/tableKnowledge";
 
 export const runtime = "edge";
 
@@ -62,6 +63,10 @@ export async function POST(request: Request) {
       gid: sheet.gid,
       rows,
     });
+    const [tableKnowledge, businessGroups] = await Promise.all([
+      ensurePendingTableKnowledge(imported.source),
+      listBusinessGroupOptions(),
+    ]);
 
     return Response.json({
       rows: imported.rows,
@@ -70,6 +75,8 @@ export async function POST(request: Request) {
       rowCount: imported.source.rowCount,
       columns: imported.source.columns.map((column) => column.originalName),
       stored: true,
+      requiresDescription: tableKnowledge?.status !== "active",
+      businessGroups: businessGroups.map((group) => ({ id: group.id, name: group.name })),
     });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Не удалось импортировать таблицу" }, { status: 400 });
