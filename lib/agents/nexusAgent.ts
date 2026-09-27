@@ -3,7 +3,7 @@ import type { StoredSource } from "../sheetDatabase";
 import { staticBusinessGroupKnowledge } from "../businessGroupKnowledge";
 import type { TableKnowledgeDraft } from "../tableKnowledge";
 import { completeJson } from "./provider";
-import type { DashboardAnalysis, NexusHandoff, RequestRoute, SqlPlan } from "./types";
+import type { DashboardAnalysis, NexusHandoff, NexusMemoryContext, RequestRoute, SqlPlan } from "./types";
 
 export function deterministicNexusRoute(question: string) {
   const normalized = question.toLowerCase().replace(/ё/g, "е");
@@ -130,7 +130,7 @@ function normalizeSourceIds(value: unknown, question: string, sources: StoredSou
   return Array.from(new Set(normalizedIds.length ? normalizedIds : inferSourceIds(question, sources))).slice(0, 6);
 }
 
-function normalizeNexusResult(value: unknown, question: string, sources: StoredSource[], fallbackColumns: string[], hasData: boolean): RequestRoute {
+function normalizeNexusResult(value: unknown, question: string, sources: StoredSource[], fallbackColumns: string[], hasData: boolean, memory?: NexusMemoryContext | null): RequestRoute {
   const root = asRecord(value);
   const nested = root.route || root.searchBrief || root.search_brief ? root : asRecord(root.result || root.response);
   const brief = asRecord(nested.searchBrief || nested.search_brief || nested.brief);
@@ -145,6 +145,21 @@ function normalizeNexusResult(value: unknown, question: string, sources: StoredS
   const availableFields = new Set([...fallbackColumns, ...sources.flatMap((source) => source.columns.map((column) => column.originalName))]);
   const candidateFields = stringList(brief.candidateFields || brief.candidate_fields).filter((field) => availableFields.has(field)).slice(0, 20);
   const objective = typeof brief.objective === "string" && brief.objective.trim() ? brief.objective.trim() : question;
+  const resolvedQuestion = typeof nested.resolvedQuestion === "string" && nested.resolvedQuestion.trim()
+    ? nested.resolvedQuestion.trim()
+    : typeof nested.resolved_question === "string" && nested.resolved_question.trim()
+      ? nested.resolved_question.trim()
+      : memory?.lastQuestion ? `${memory.lastQuestion}. Уточнение пользователя: ${question}` : question;
+  const presentationOnlyFollowUp = Boolean(memory?.lastRows.length)
+    && /(?:^|\s)(?:а\s+теперь|теперь|это|тот\s+же|предыдущ)/.test(normalizedQuestion)
+    && /(кольцев|столбчат|линейн|график|диаграм|текст|таблиц|без\s+график)/.test(normalizedQuestion);
+  const modelRequestedReuse = nested.reusePreviousResult === true || nested.reuse_previous_result === true;
+  const reusePreviousResult = route === "data" && Boolean(memory?.lastRows.length) && (modelRequestedReuse || presentationOnlyFollowUp);
+  const reuseReason = typeof nested.reuseReason === "string" && nested.reuseReason.trim()
+    ? nested.reuseReason.trim()
+    : typeof nested.reuse_reason === "string" && nested.reuse_reason.trim()
+      ? nested.reuse_reason.trim()
+      : reusePreviousResult ? "Уточнение можно выполнить по уже полученному результату без нового SQL." : "Для ответа требуется новый поиск по данным.";
   const reason = typeof nested.reason === "string" && nested.reason.trim()
     ? nested.reason.trim()
     : route === "data" ? "Вопрос требует поиска и расчёта по доступным данным." : "Вопрос не требует обращения к таблицам.";
@@ -153,6 +168,9 @@ function normalizeNexusResult(value: unknown, question: string, sources: StoredS
     route,
     visualization: route === "data" ? visualization : "text",
     reason,
+    resolvedQuestion,
+    reusePreviousResult,
+    reuseReason,
     searchBrief: {
       objective,
       metrics: stringList(brief.metrics).slice(0, 8),
@@ -261,7 +279,7 @@ ${staticBusinessGroupKnowledge}`,
   }
 }
 
-export async function createNexusBrief(apiKey: string, question: string, sources: StoredSource[], fallbackColumns: string[], hasData: boolean, runtimeBusinessKnowledge = "") {
+export async function createNexusBrief(apiKey: string, question: string, sources: StoredSource[], fallbackColumns: string[], hasData: boolean, runtimeBusinessKnowledge = "", memory?: NexusMemoryContext | null) {
   const sourceCatalog = sources.map((source) => ({
     id: source.id,
     name: source.name,
@@ -270,16 +288,28 @@ export async function createNexusBrief(apiKey: string, question: string, sources
     fields: source.columns.map((column) => column.originalName),
   }));
   let result: unknown = {};
+  const memoryContext = memory ? {
+    recentMessages: memory.recentMessages.slice(-8),
+    lastQuestion: memory.lastQuestion,
+    lastAnswerSummary: memory.lastAnswerSummary,
+    lastSourceIds: memory.lastSourceIds,
+    cachedResultRowCount: memory.lastResultRowCount,
+    cachedColumns: Object.keys(memory.lastRows[0] || {}),
+    lastSql: memory.lastSql,
+  } : null;
   try {
     result = await completeJson(apiKey, [{
       role: "system",
-      content: `Ты — NEXUS, диалоговый координатор Metricon. Определи, нужен ли поиск по данным, и подготовь точный бриф для SQL-агента CIPHER. Верни только JSON:
-{"route":"general|data","visualization":"chart|text","reason":"string","searchBrief":{"objective":"string","metrics":["string"],"dimensions":["string"],"filters":["string"],"timeContext":"string","candidateFields":["string"],"candidateSourceIds":["string"]}}.
+      content: `Ты — NEXUS, диалоговый координатор Metricon. Учитывай контекст текущей сессии, разрешай местоимения и короткие уточнения, затем реши, нужен ли новый поиск по данным. Верни только JSON:
+{"route":"general|data","visualization":"chart|text","reason":"string","resolvedQuestion":"самодостаточный вопрос с учётом контекста","reusePreviousResult":false,"reuseReason":"string","searchBrief":{"objective":"string","metrics":["string"],"dimensions":["string"],"filters":["string"],"timeContext":"string","candidateFields":["string"],"candidateSourceIds":["string"]}}.
 
 route=data только если нужны значения из таблиц. route=general для приветствий, объяснений, советов и простых вопросов.
 visualization=chart только для конкретной статистической задачи: динамика, сравнение категорий, структура, распределение, корреляция или аномалии. Для одного числа, списка строк и справки используй text.
 searchBrief передаёт CIPHER проверяемую постановку: цель, метрики, разрезы, фильтры, период, реально доступные поля и минимальный набор источников.
 candidateSourceIds содержит точные id только нужных таблиц из каталога (обычно 1–3, максимум 6). Не добавляй таблицы «на всякий случай».
+resolvedQuestion всегда должен быть понятен без истории диалога: замени «это», «там», «так же», «за тот же период» конкретными сущностями предыдущего вопроса.
+reusePreviousResult=true только если ответ можно полностью построить из колонок уже сохранённого результата: например, пользователь просит другую диаграмму, текстовое резюме, сортировку или фокус на уже присутствующей категории. В таком случае CIPHER и новый SQL не нужны.
+reusePreviousResult=false, если пользователь просит новую метрику, разрез, период, фильтр или детализацию, которых нет в cachedColumns. Тогда сформируй новый бриф и сохрани релевантные прошлые источники в candidateSourceIds.
 Выбирай источники по следующему системному описанию бизнес-групп и гранулярности:
 ${staticBusinessGroupKnowledge}
 ${runtimeBusinessKnowledge ? `\nПользовательские описания новых таблиц и групп:\n${runtimeBusinessKnowledge}` : ""}
@@ -287,11 +317,11 @@ ${runtimeBusinessKnowledge ? `\nПользовательские описани�
 Данные подключены: ${hasData ? "да" : "нет"}.
 Каталог источников: ${JSON.stringify(sourceCatalog)}
 Поля строк без сохранённой схемы: ${fallbackColumns.join(", ") || "нет"}.`,
-    }, { role: "user", content: question }], 450, { model: process.env.GROQ_NEXUS_MODEL || "openai/gpt-oss-20b" });
+    }, { role: "user", content: `Контекст текущей сессии: ${JSON.stringify(memoryContext)}\n\nНовое сообщение пользователя: ${question}` }], 600, { model: process.env.GROQ_NEXUS_MODEL || "openai/gpt-oss-20b" });
   } catch {
     result = {};
   }
-  return normalizeNexusResult(result, question, sources, fallbackColumns, hasData);
+  return normalizeNexusResult(result, question, sources, fallbackColumns, hasData, memory);
 }
 
 export async function generalAnalysis(apiKey: string, question: string, routing: string, knowledge: string) {

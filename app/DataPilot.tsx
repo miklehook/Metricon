@@ -332,6 +332,8 @@ async function readApiResponse(response: Response) {
 
 export default function DataPilot() {
   const fileInput = useRef<HTMLInputElement>(null);
+  const dialogueStream = useRef<HTMLDivElement>(null);
+  const dialogueEnd = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<DataRow[]>(demoRows);
   const [sourceName, setSourceName] = useState("Демо-продажи");
   const [analysis, setAnalysis] = useState<Analysis>(demoAnalysis);
@@ -350,10 +352,28 @@ export default function DataPilot() {
   const [syncTables, setSyncTables] = useState<SyncTable[]>([]);
   const [syncing, setSyncing] = useState(true);
   const [syncMessage, setSyncMessage] = useState("Проверяю Google Sheets…");
+  const sessionId = useRef("");
   const columns = Object.keys(rows[0] || {}).slice(0, 8);
   const catalogSyncedCount = syncTables.filter((table) => table.synced).length;
   const catalogRowCount = syncTables.reduce((sum, table) => sum + table.rowCount, 0);
   const sqlReady = Boolean(sourceId || catalogSyncedCount);
+
+  useEffect(() => {
+    const storageKey = "metricon-chat-session-id";
+    const existing = window.sessionStorage.getItem(storageKey);
+    const next = existing || (crypto.randomUUID?.() || `metricon_${Date.now()}_${Math.random().toString(36).slice(2)}`);
+    window.sessionStorage.setItem(storageKey, next);
+    sessionId.current = next;
+  }, []);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      const viewport = dialogueStream.current;
+      if (viewport) viewport.scrollTo({ top: viewport.scrollHeight, behavior: "smooth" });
+      dialogueEnd.current?.scrollIntoView({ block: "nearest" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [dialogue, loading]);
 
   useEffect(() => {
     let active = true;
@@ -500,7 +520,7 @@ export default function DataPilot() {
     setSqlCopied(false);
     setDialogue((current) => [...current.slice(-7), { id: `user-${messageId}`, role: "user", text: prompt }]);
     try {
-      const payload = sourceId ? { question: prompt, sourceId, registerTableDescription: pendingTableDescription } : { question: prompt, sourceName, rows };
+      const payload = sourceId ? { question: prompt, sessionId: sessionId.current, sourceId, registerTableDescription: pendingTableDescription } : { question: prompt, sessionId: sessionId.current, sourceName, rows };
       const response = await fetch("/api/analyze", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       const result = await readApiResponse(response);
       if (!response.ok) throw new Error(result.error || "AI‑анализ недоступен");
@@ -591,9 +611,10 @@ export default function DataPilot() {
             <div className="agent-lab-grid">
               <article className="agent-panel dialogue-panel">
                 <div className="agent-panel-head"><span>01</span><div><small>NEXUS · LIVE COORDINATION</small><h3>Диалог, бриф и передача результата</h3></div></div>
-                <div className="dialogue-stream" aria-live="polite">
+                <div className="dialogue-stream" aria-live="polite" ref={dialogueStream}>
                   {dialogue.map((message) => <div className={`dialogue-message ${message.role}`} key={message.id}><b>{message.role === "user" ? "ВЫ" : "NEXUS"}</b><p>{message.text}</p></div>)}
                   {loading && <div className="dialogue-message agent processing"><b>NEXUS</b><p><span />Готовлю пакет для PRISM, при необходимости подключаю CIPHER…</p></div>}
+                  <div ref={dialogueEnd} aria-hidden="true" />
                 </div>
                 <form className="dialogue-compose" onSubmit={(event) => { event.preventDefault(); runAnalysis(); }}>
                   <input aria-label="Сообщение SQL-агенту" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Спросите данные…" />

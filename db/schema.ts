@@ -72,3 +72,21 @@ export const metriconTableKnowledge = sqliteTable("metricon_table_knowledge", {
   index("idx_metricon_table_knowledge_status").on(table.status, table.updatedAt),
   index("idx_metricon_table_knowledge_group").on(table.groupId, table.updatedAt),
 ]);
+
+export const metriconChatSessions = sqliteTable("metricon_chat_sessions", {
+  sessionId: text("session_id").primaryKey(),
+  recentMessagesJson: text("recent_messages_json").notNull().default("[]"),
+  lastQuestion: text("last_question").notNull().default(""),
+  lastAnswerSummary: text("last_answer_summary").notNull().default(""),
+  lastSearchBriefJson: text("last_search_brief_json").notNull().default(""),
+  lastSourceIdsJson: text("last_source_ids_json").notNull().default("[]"),
+  lastRowsJson: text("last_rows_json").notNull().default("[]"),
+  lastResultRowCount: integer("last_result_row_count").notNull().default(0),
+  lastSql: text("last_sql").notNull().default(""),
+  lastSqlExplanation: text("last_sql_explanation").notNull().default(""),
+  lastSqlLogicJson: text("last_sql_logic_json").notNull().default("[]"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_metricon_chat_sessions_updated_at").on(table.updatedAt),
+]);

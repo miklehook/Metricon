@@ -3,12 +3,13 @@ import { createCipherSqlPlan } from "../../../lib/agents/cipherAgent";
 import { capabilitiesAnalysis, catalogAnalysis, createNexusBrief, createNexusHandoff, createTableKnowledgeDraft, deterministicNexusRoute, generalAnalysis, textAnalysis } from "../../../lib/agents/nexusAgent";
 import { createPrismAnalysis, presentNexusDirectAnswer } from "../../../lib/agents/prismAgent";
 import { metriconAgents, type AgentTrace, type SearchBrief, type SqlPlan } from "../../../lib/agents/types";
+import { loadChatSessionMemory, saveChatSessionTurn } from "../../../lib/chatSessionMemory";
 import { executeCatalogQuery, getStoredSource, listCatalogSources, listStoredSources, logSourceQuery, type StoredSource } from "../../../lib/sheetDatabase";
 import { getTableKnowledge, listBusinessGroupOptions, listRuntimeBusinessKnowledge, registerTableKnowledge } from "../../../lib/tableKnowledge";
 
 export const runtime = "edge";
 
-type AnalysisRequest = { question?: string; sourceName?: string; sourceId?: string; rows?: Array<Record<string, unknown>>; registerTableDescription?: boolean };
+type AnalysisRequest = { question?: string; sourceName?: string; sourceId?: string; sessionId?: string; rows?: Array<Record<string, unknown>>; registerTableDescription?: boolean };
 
 function trace(id: keyof typeof metriconAgents, status: AgentTrace["status"], output: string): AgentTrace {
   return { ...metriconAgents[id], status, output };
@@ -27,7 +28,7 @@ function completeNoSqlFlow(question: string, result: ReturnType<typeof textAnaly
   };
 }
 
-function selectRelevantSources(sources: StoredSource[], brief: SearchBrief) {
+function selectRelevantSources(sources: StoredSource[], brief: SearchBrief, previousSourceIds: string[] = []) {
   const requestedIds = new Set(brief.candidateSourceIds);
   const exact = sources.filter((source) => requestedIds.has(source.id) || requestedIds.has(source.tableName) || requestedIds.has(source.name));
   if (exact.length) return exact.slice(0, 6);
@@ -38,6 +39,8 @@ function selectRelevantSources(sources: StoredSource[], brief: SearchBrief) {
     score: source.columns.reduce((sum, column) => sum + (candidateFields.has(column.originalName.toLowerCase()) ? 1 : 0), 0),
   })).filter((item) => item.score > 0).sort((left, right) => right.score - left.score);
   if (ranked.length) return ranked.slice(0, 4).map((item) => item.source);
+  const previous = sources.filter((source) => previousSourceIds.includes(source.id));
+  if (previous.length) return previous.slice(0, 6);
   return sources.slice(0, 6);
 }
 
@@ -45,6 +48,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json() as AnalysisRequest;
     const question = body.question?.trim() || "Что самое важное в этих данных?";
+    const sessionMemory = await loadChatSessionMemory(body.sessionId);
     let selectedSource: StoredSource | null = null;
     if (body.sourceId) {
       selectedSource = await getStoredSource(body.sourceId);
@@ -132,20 +136,34 @@ export async function POST(request: Request) {
       : Object.keys(body.rows?.[0] || {});
     if (!apiKey) return Response.json({ error: "Groq API key не настроен" }, { status: 503 });
 
-    const routePlan = await createNexusBrief(apiKey, question, querySources, allSourceColumns, Boolean(querySources.length || body.rows?.length), runtimeBusinessKnowledge);
+    const routePlan = await createNexusBrief(apiKey, question, querySources, allSourceColumns, Boolean(querySources.length || body.rows?.length || sessionMemory?.lastRows.length), runtimeBusinessKnowledge, sessionMemory ? {
+      recentMessages: sessionMemory.recentMessages,
+      lastQuestion: sessionMemory.lastQuestion,
+      lastAnswerSummary: sessionMemory.lastAnswerSummary,
+      lastSourceIds: sessionMemory.lastSourceIds,
+      lastRows: sessionMemory.lastRows,
+      lastResultRowCount: sessionMemory.lastResultRowCount,
+      lastSql: sessionMemory.lastSql,
+    } : null);
     if (routePlan.route === "general") {
-      const result = await generalAnalysis(apiKey, question, routePlan.reason, knowledge);
-      return Response.json(completeNoSqlFlow(question, result, `Бриф: ${routePlan.searchBrief.objective || routePlan.reason}`));
+      const result = await generalAnalysis(apiKey, routePlan.resolvedQuestion, routePlan.reason, knowledge);
+      const response = completeNoSqlFlow(question, result, `Бриф: ${routePlan.searchBrief.objective || routePlan.reason}`);
+      await saveChatSessionTurn({ sessionId: body.sessionId, question, contextQuestion: routePlan.resolvedQuestion, answerSummary: response.summary, preserveAnalyticalContext: true, preserveContextQuestion: true });
+      return Response.json(response);
     }
 
     let rows: Array<Record<string, unknown>>;
     let sqlPlan: SqlPlan | null = null;
     let relevantSources: StoredSource[] = [];
-    if (querySources.length) {
-      relevantSources = selectRelevantSources(querySources, routePlan.searchBrief);
-      sqlPlan = await createCipherSqlPlan(apiKey, question, routePlan.searchBrief, relevantSources, knowledge, runtimeBusinessKnowledge);
+    const reusedPreviousResult = routePlan.reusePreviousResult && Boolean(sessionMemory?.lastRows.length);
+    if (reusedPreviousResult && sessionMemory) {
+      rows = sessionMemory.lastRows;
+      relevantSources = querySources.filter((source) => sessionMemory.lastSourceIds.includes(source.id));
+    } else if (querySources.length) {
+      relevantSources = selectRelevantSources(querySources, routePlan.searchBrief, sessionMemory?.lastSourceIds);
+      sqlPlan = await createCipherSqlPlan(apiKey, routePlan.resolvedQuestion, routePlan.searchBrief, relevantSources, knowledge, runtimeBusinessKnowledge);
       rows = await executeCatalogQuery(relevantSources, sqlPlan.sql);
-      await logSourceQuery({ sourceId: relevantSources.length > 1 ? "catalog" : relevantSources[0].id, question, sql: sqlPlan.sql, resultCount: rows.length });
+      await logSourceQuery({ sourceId: relevantSources.length > 1 ? "catalog" : relevantSources[0].id, question: routePlan.resolvedQuestion, sql: sqlPlan.sql, resultCount: rows.length });
     } else {
       rows = body.rows?.slice(0, 250) || [];
       if (!rows.length) return Response.json({ error: "Сначала загрузите данные" }, { status: 400 });
@@ -155,7 +173,7 @@ export async function POST(request: Request) {
       ? `${selectedSource && !selectedSource.id.startsWith("catalog:") ? `${selectedSource.name} + ` : ""}база Metricon · ${relevantSources.length} таблиц`
       : relevantSources[0]?.name || selectedSource?.name || body.sourceName || "Таблица";
     const handoff = createNexusHandoff({
-      question,
+      question: routePlan.resolvedQuestion,
       routePlan,
       sourceNames: relevantSources.length ? relevantSources.map((source) => source.name) : [sourceName],
       rows,
@@ -163,22 +181,47 @@ export async function POST(request: Request) {
       sqlPlan,
     });
     const prismResult = await createPrismAnalysis({ apiKey, handoff, knowledge });
-    return Response.json({
+    const previousSqlPlan = reusedPreviousResult && sessionMemory?.lastSql ? {
+      sql: sessionMemory.lastSql,
+      explanation: sessionMemory.lastSqlExplanation || "Повторно использован результат предыдущего SQL-запроса.",
+      logicSteps: sessionMemory.lastSqlLogic,
+    } : null;
+    const response = {
       ...prismResult,
-      sqlQuery: sqlPlan?.sql,
-      sqlExplanation: sqlPlan?.explanation,
-      sqlLogic: sqlPlan?.logicSteps,
-      resultRowCount: rows.length,
+      sqlQuery: sqlPlan?.sql || previousSqlPlan?.sql,
+      sqlExplanation: reusedPreviousResult ? "NEXUS использовал сохранённый результат текущей сессии — новый SQL не выполнялся." : sqlPlan?.explanation,
+      sqlLogic: reusedPreviousResult ? [
+        { title: "NEXUS · Контекст", detail: "Уточнение связано с предыдущим аналитическим запросом." },
+        { title: "Повторное использование", detail: routePlan.reuseReason },
+        { title: "NEXUS → PRISM", detail: "Сохранённые строки переданы PRISM без повторного обращения к базе." },
+      ] : sqlPlan?.logicSteps,
+      resultRowCount: reusedPreviousResult ? sessionMemory?.lastResultRowCount || rows.length : rows.length,
       responseKind: "data",
       routingExplanation: routePlan.reason,
+      memoryStatus: reusedPreviousResult ? "reused" : "stored",
       agentTrace: [
-        trace("nexus", "completed", sqlPlan
+        trace("nexus", "completed", reusedPreviousResult
+          ? `Связал уточнение с предыдущим вопросом и передал PRISM ${rows.length} сохранённых строк без нового SQL.`
+          : sqlPlan
           ? `Сформировал бриф, принял от CIPHER результат из ${rows.length} строк и передал проверенный пакет PRISM. Источники: ${relevantSources.map((source) => source.name).join(", ")}.`
           : `Сформировал бриф и передал PRISM ${rows.length} строк без SQL.`),
-        trace("cipher", sqlPlan ? "completed" : "skipped", sqlPlan ? sqlPlan.explanation : "Использованы строки текущей сессии без SQL."),
+        trace("cipher", sqlPlan ? "completed" : "skipped", sqlPlan ? sqlPlan.explanation : reusedPreviousResult ? "Новый SQL не нужен: использован сохранённый результат текущей сессии." : "Использованы строки текущей сессии без SQL."),
         trace("prism", "completed", prismResult.viewMode === "chart" ? `Выбрано диаграмм: ${prismResult.charts.length}. Сформирован текстовый инсайт.` : "Выбран текстовый ответ без лишней диаграммы."),
       ],
+    };
+    await saveChatSessionTurn({
+      sessionId: body.sessionId,
+      question,
+      contextQuestion: routePlan.resolvedQuestion,
+      answerSummary: prismResult.summary,
+      routePlan,
+      sourceIds: relevantSources.map((source) => source.id),
+      rows,
+      resultRowCount: reusedPreviousResult ? sessionMemory?.lastResultRowCount || rows.length : rows.length,
+      sqlPlan: sqlPlan || previousSqlPlan,
+      preserveAnalyticalContext: reusedPreviousResult,
     });
+    return Response.json(response);
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Не удалось выполнить анализ" }, { status: 500 });
   }

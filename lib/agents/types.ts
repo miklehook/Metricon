@@ -13,7 +13,19 @@ export type RequestRoute = {
   route: "general" | "data";
   visualization: "chart" | "text";
   reason: string;
+  resolvedQuestion: string;
+  reusePreviousResult: boolean;
+  reuseReason: string;
   searchBrief: SearchBrief;
+};
+export type NexusMemoryContext = {
+  recentMessages: Array<{ role: "user" | "agent"; text: string }>;
+  lastQuestion: string;
+  lastAnswerSummary: string;
+  lastSourceIds: string[];
+  lastRows: Array<Record<string, unknown>>;
+  lastResultRowCount: number;
+  lastSql: string;
 };
 export type AgentTrace = {
   id: "nexus" | "cipher" | "prism";
