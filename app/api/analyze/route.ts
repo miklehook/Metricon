@@ -28,6 +28,21 @@ function completeNoSqlFlow(question: string, result: ReturnType<typeof textAnaly
   };
 }
 
+async function noSqlSessionResponse(
+  sessionId: unknown,
+  question: string,
+  payload: ReturnType<typeof completeNoSqlFlow> & Record<string, unknown>,
+) {
+  await saveChatSessionTurn({
+    sessionId,
+    question,
+    answerSummary: payload.summary,
+    preserveAnalyticalContext: true,
+    preserveContextQuestion: true,
+  });
+  return Response.json(payload);
+}
+
 function selectRelevantSources(sources: StoredSource[], brief: SearchBrief, previousSourceIds: string[] = []) {
   const requestedIds = new Set(brief.candidateSourceIds);
   const exact = sources.filter((source) => requestedIds.has(source.id) || requestedIds.has(source.tableName) || requestedIds.has(source.name));
@@ -59,7 +74,7 @@ export async function POST(request: Request) {
     if (selectedSource && tableKnowledge?.status === "pending") {
       const groups = await listBusinessGroupOptions();
       if (!body.registerTableDescription) {
-        return Response.json({ ...completeNoSqlFlow(question, textAnalysis({
+        return noSqlSessionResponse(body.sessionId, question, { ...completeNoSqlFlow(question, textAnalysis({
           title: "Нужно описание новой таблицы",
           summary: `NEXUS обнаружил новую таблицу «${selectedSource.name}». Опишите, какие данные она содержит, что означает одна строка и к какой бизнес-группе относится: ${groups.map((group) => group.name).join(", ")} — либо укажите название новой бизнес-сущности.`,
           kind: "table_registration",
@@ -71,7 +86,7 @@ export async function POST(request: Request) {
       if (!apiKey) return Response.json({ error: "Groq API key не настроен" }, { status: 503 });
       const decision = await createTableKnowledgeDraft({ apiKey, answer: question, source: selectedSource, groups });
       if (!decision.draft) {
-        return Response.json({ ...completeNoSqlFlow(question, textAnalysis({
+        return noSqlSessionResponse(body.sessionId, question, { ...completeNoSqlFlow(question, textAnalysis({
           title: "Уточните описание таблицы",
           summary: decision.clarification,
           kind: "table_registration",
@@ -80,7 +95,7 @@ export async function POST(request: Request) {
         }), "NEXUS запросил недостающие сведения о таблице."), tableDescriptionStatus: "required" });
       }
       const registered = await registerTableKnowledge(selectedSource, decision.draft);
-      return Response.json({ ...completeNoSqlFlow(question, textAnalysis({
+      return noSqlSessionResponse(body.sessionId, question, { ...completeNoSqlFlow(question, textAnalysis({
         title: "Описание таблицы сохранено",
         summary: registered.isNewGroup
           ? `NEXUS создал новую бизнес-сущность «${registered.groupName}» и Markdown-документ ${registered.markdownFile}. Таблица «${selectedSource.name}» готова к SQL-анализу.`
@@ -98,7 +113,7 @@ export async function POST(request: Request) {
     const learnedContent = extractExplicitKnowledge(question);
     if (learnedContent) {
       const saved = await saveAgentKnowledge(learnedContent, question);
-      return Response.json(completeNoSqlFlow(question, textAnalysis({
+      return noSqlSessionResponse(body.sessionId, question, completeNoSqlFlow(question, textAnalysis({
         title: "База знаний обновлена",
         summary: `NEXUS запомнил правило: ${saved.content}`,
         kind: "learning",
@@ -113,12 +128,12 @@ export async function POST(request: Request) {
     ]);
     const knowledge = agentKnowledgePrompt(knowledgeEntries);
     const directRoute = deterministicNexusRoute(question);
-    if (directRoute === "capabilities") return Response.json(completeNoSqlFlow(question, capabilitiesAnalysis(sources.length), "Описана команда из трёх агентов."));
+    if (directRoute === "capabilities") return noSqlSessionResponse(body.sessionId, question, completeNoSqlFlow(question, capabilitiesAnalysis(sources.length), "Описана команда из трёх агентов."));
     if (directRoute === "catalog" || directRoute === "schema") {
-      return Response.json(completeNoSqlFlow(question, catalogAnalysis(sources, directRoute === "schema"), "Каталог D1 прочитан без запуска SQL-аналитики."));
+      return noSqlSessionResponse(body.sessionId, question, completeNoSqlFlow(question, catalogAnalysis(sources, directRoute === "schema"), "Каталог D1 прочитан без запуска SQL-аналитики."));
     }
     if (directRoute === "knowledge") {
-      return Response.json(completeNoSqlFlow(question, textAnalysis({
+      return noSqlSessionResponse(body.sessionId, question, completeNoSqlFlow(question, textAnalysis({
         title: "База знаний Metricon",
         summary: knowledgeEntries.length ? `Сохранено ${knowledgeEntries.length} пользовательских правил.` : "Пользовательские правила пока не добавлены. Начните сообщение со слова «Запомни:».",
         kind: "knowledge",
