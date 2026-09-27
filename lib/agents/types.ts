@@ -53,6 +53,10 @@ export type DashboardAnalysis = {
   responseKind?: "general" | "capabilities" | "catalog" | "schema" | "knowledge" | "learning" | "table_registration" | "data";
   routingExplanation?: string;
   agentTrace?: AgentTrace[];
+  needsClarification?: boolean;
+  clarificationQuestion?: string;
+  prismAttempts?: number;
+  prismRecovered?: boolean;
 };
 export type NexusHandoff = {
   mode: "cipher_result" | "direct_answer" | "provided_rows";

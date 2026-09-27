@@ -42,6 +42,10 @@ type Analysis = {
   responseKind?: "general" | "capabilities" | "catalog" | "schema" | "knowledge" | "learning" | "table_registration" | "data";
   routingExplanation?: string;
   agentTrace?: Array<{ id: "nexus" | "cipher" | "prism"; name: "NEXUS" | "CIPHER" | "PRISM"; role: string; status: "completed" | "skipped"; output: string }>;
+  needsClarification?: boolean;
+  clarificationQuestion?: string;
+  prismAttempts?: number;
+  prismRecovered?: boolean;
 };
 
 type AgentMessage = {

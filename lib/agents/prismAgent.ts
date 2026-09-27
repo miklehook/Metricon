@@ -1,6 +1,13 @@
 import { analysisIntents } from "../analysisKnowledge";
 import { completeJson } from "./provider";
 import type { DashboardAnalysis, NexusHandoff } from "./types";
+import { runWithValidationRetry } from "./retry";
+
+type PrismClarification = {
+  needsClarification: true;
+  clarificationQuestion: string;
+  reason: string;
+};
 
 function isDashboardAnalysis(value: unknown): value is DashboardAnalysis {
   if (!value || typeof value !== "object") return false;
@@ -16,13 +23,53 @@ function isDashboardAnalysis(value: unknown): value is DashboardAnalysis {
       && Array.isArray(chart.xValues) && typeof chart.reason === "string");
 }
 
+function isPrismClarification(value: unknown): value is PrismClarification {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<PrismClarification>;
+  return item.needsClarification === true
+    && typeof item.clarificationQuestion === "string"
+    && item.clarificationQuestion.trim().length >= 5
+    && typeof item.reason === "string";
+}
+
+function isPrismResponse(value: unknown): value is DashboardAnalysis | PrismClarification {
+  return isDashboardAnalysis(value) || isPrismClarification(value);
+}
+
+function clarificationAnalysis(question: string, reason: string, attempts: number): DashboardAnalysis {
+  return {
+    intent: "overview",
+    confidence: "low",
+    usedColumns: [],
+    limitations: [reason],
+    viewMode: "text",
+    title: "Нужно уточнение",
+    summary: question,
+    metrics: [],
+    charts: [],
+    insights: [{ title: "Почему нужен дополнительный контекст", description: reason, priority: "medium" }],
+    followUps: [question],
+    responseKind: "data",
+    routingExplanation: "PRISM не стал строить неподтверждённый вывод и запросил недостающую информацию.",
+    needsClarification: true,
+    clarificationQuestion: question,
+    prismAttempts: attempts,
+    prismRecovered: false,
+  };
+}
+
+function hasNumericValue(rows: Array<Record<string, unknown>>) {
+  return rows.some((row) => Object.values(row).some((value) => typeof value === "number" && Number.isFinite(value)));
+}
+
 const prismRules = `Правила ответа:
 1. Используй только факты из пакета NEXUS. Не объясняй причины и причинность, если переданные данные их не доказывают.
 2. Если результат пуст или неполон, снизь confidence и явно добавь ограничение.
 3. Диаграмма нужна только по команде NEXUS. Время/динамика — line или area; сравнение категорий — bar; доли малого числа категорий — donut; связь двух чисел — scatter; распределение одного числа — histogram.
 4. Не используй donut при множестве категорий и line без временной оси. Для одного числа и табличного списка верни текст.
 5. В каждой диаграмме максимум 12 точек и 3 ряда. labels и values одинаковой длины; scatter требует числовые xValues, для остальных xValues=[].
-6. Заголовок, summary и инсайты должны прямо отвечать на вопрос. Укажи размер полного результата, если он важен. Не делай прогноз без временного ряда.`;
+6. Заголовок, summary и инсайты должны прямо отвечать на вопрос. Укажи размер полного результата, если он важен. Не делай прогноз без временного ряда.
+7. Если данных недостаточно для достоверного ответа, не выдумывай показатели. Верни только {"needsClarification":true,"clarificationQuestion":"один конкретный вопрос пользователю","reason":"какой информации не хватает"}. Уточнение должно называть недостающую метрику, период, разрез или поле.`;
 
 export function presentNexusDirectAnswer(handoff: NexusHandoff): DashboardAnalysis {
   if (handoff.mode !== "direct_answer" || !handoff.directAnswer) throw new Error("NEXUS не передал PRISM текстовый пакет");
@@ -45,6 +92,20 @@ export async function createPrismAnalysis(input: {
   knowledge: string;
 }) {
   const { rows, ...handoffContext } = input.handoff;
+  if (!rows.length) {
+    return clarificationAnalysis(
+      "Уточните, по какому показателю и периоду нужно выполнить анализ — текущий результат не содержит строк.",
+      "CIPHER или источник не вернул ни одной строки для выбранных условий.",
+      0,
+    );
+  }
+  if (input.handoff.presentation === "chart" && !hasNumericValue(rows)) {
+    return clarificationAnalysis(
+      "Какой числовой показатель нужно отобразить на диаграмме? В текущем результате есть только категориальные значения.",
+      "Для диаграммы PRISM не получил ни одного числового значения.",
+      0,
+    );
+  }
   const chartDirective = input.handoff.presentation === "chart"
     ? "NEXUS признал вопрос статистической задачей: выбери 1–3 действительно полезные диаграммы."
     : "Диаграмма не нужна: строго верни viewMode=text и charts=[].";
@@ -61,9 +122,24 @@ ${chartDirective}`;
   const userPrompt = `Подготовь итоговый ответ по пакету NEXUS.
 Контекст передачи: ${JSON.stringify(handoffContext)}
 Компактная выборка (${rows.length} строк): ${JSON.stringify(rows)}`;
-  const result = await completeJson(input.apiKey, [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }], 1200, {
-    model: process.env.GROQ_PRISM_MODEL || process.env.GROQ_MODEL || "qwen/qwen3.8-27b",
-  });
-  if (!isDashboardAnalysis(result)) throw new Error("PRISM вернул неполную структуру ответа");
-  return input.handoff.presentation === "chart" ? result : { ...result, viewMode: "text" as const, charts: [] };
+  const execution = await runWithValidationRetry<DashboardAnalysis | PrismClarification>(
+    (attempt) => completeJson(input.apiKey, [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: `${userPrompt}${attempt > 1 ? "\n\nЭто повторная попытка после ошибки структуры или вызова. Проверь полноту JSON и при нехватке фактов верни запрос уточнения." : ""}` },
+    ], 1200, { model: process.env.GROQ_PRISM_MODEL || process.env.GROQ_MODEL || "qwen/qwen3.8-27b" }),
+    isPrismResponse,
+    2,
+  );
+  if (!execution.value) {
+    return clarificationAnalysis(
+      "Уточните ключевой показатель, период и желаемый разрез анализа — PRISM не смог надёжно подготовить ответ.",
+      "PRISM дважды получил ошибку или некорректную структуру и остановился без выдумывания результата.",
+      execution.attempts,
+    );
+  }
+  if (isPrismClarification(execution.value)) {
+    return clarificationAnalysis(execution.value.clarificationQuestion, execution.value.reason, execution.attempts);
+  }
+  const result = input.handoff.presentation === "chart" ? execution.value : { ...execution.value, viewMode: "text" as const, charts: [] };
+  return { ...result, prismAttempts: execution.attempts, prismRecovered: execution.attempts > 1 };
 }

@@ -206,7 +206,11 @@ export async function POST(request: Request) {
           ? `Сформировал бриф, принял от CIPHER результат из ${rows.length} строк и передал проверенный пакет PRISM. Источники: ${relevantSources.map((source) => source.name).join(", ")}.`
           : `Сформировал бриф и передал PRISM ${rows.length} строк без SQL.`),
         trace("cipher", sqlPlan ? "completed" : "skipped", sqlPlan ? sqlPlan.explanation : reusedPreviousResult ? "Новый SQL не нужен: использован сохранённый результат текущей сессии." : "Использованы строки текущей сессии без SQL."),
-        trace("prism", "completed", prismResult.viewMode === "chart" ? `Выбрано диаграмм: ${prismResult.charts.length}. Сформирован текстовый инсайт.` : "Выбран текстовый ответ без лишней диаграммы."),
+        trace("prism", "completed", prismResult.needsClarification
+          ? `Данных недостаточно для надёжного вывода. PRISM запросил уточнение${prismResult.prismAttempts ? ` после ${prismResult.prismAttempts} попыток` : " до построения диаграммы"}.`
+          : prismResult.prismRecovered
+            ? `Первая попытка завершилась ошибкой, повторный запуск успешен. ${prismResult.viewMode === "chart" ? `Выбрано диаграмм: ${prismResult.charts.length}.` : "Подготовлен текстовый ответ."}`
+            : prismResult.viewMode === "chart" ? `Выбрано диаграмм: ${prismResult.charts.length}. Сформирован текстовый инсайт.` : "Выбран текстовый ответ без лишней диаграммы."),
       ],
     };
     await saveChatSessionTurn({
