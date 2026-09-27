@@ -191,6 +191,15 @@ function compactHandoffRows(rows: Array<Record<string, unknown>>) {
   })));
 }
 
+function compactConversationHistory(messages: Array<{ role: "user" | "agent"; text: string }>) {
+  const characterBudget = 14_000;
+  const perMessageBudget = Math.max(40, Math.min(700, Math.floor(characterBudget / Math.max(messages.length, 1))));
+  return messages.map((message) => ({
+    role: message.role,
+    text: message.text.trim().slice(0, perMessageBudget),
+  }));
+}
+
 export function createNexusHandoff(input: {
   question: string;
   routePlan?: RequestRoute | null;
@@ -200,6 +209,7 @@ export function createNexusHandoff(input: {
   sqlPlan?: SqlPlan | null;
   directAnswer?: DashboardAnalysis | null;
   routingReason?: string;
+  conversationHistory?: Array<{ role: "user" | "agent"; text: string }>;
 }): NexusHandoff {
   const compactRows = compactHandoffRows(input.rows || []);
   const direct = input.directAnswer;
@@ -214,6 +224,7 @@ export function createNexusHandoff(input: {
     resultRowCount: input.resultRowCount ?? input.rows?.length ?? 0,
     columns: Object.keys(compactRows[0] || {}),
     rows: compactRows,
+    conversationHistory: compactConversationHistory(input.conversationHistory || []),
     brief: input.routePlan?.searchBrief || null,
     cipher: input.sqlPlan || null,
     directAnswer: direct ? {

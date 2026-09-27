@@ -57,6 +57,7 @@ export type DashboardAnalysis = {
   clarificationQuestion?: string;
   prismAttempts?: number;
   prismRecovered?: boolean;
+  prismContextMessageCount?: number;
 };
 export type NexusHandoff = {
   mode: "cipher_result" | "direct_answer" | "provided_rows";
@@ -68,6 +69,7 @@ export type NexusHandoff = {
   resultRowCount: number;
   columns: string[];
   rows: Array<Record<string, unknown>>;
+  conversationHistory: Array<{ role: "user" | "agent"; text: string }>;
   brief: SearchBrief | null;
   cipher: SqlPlan | null;
   directAnswer: Pick<DashboardAnalysis, "intent" | "confidence" | "usedColumns" | "limitations" | "title" | "summary" | "metrics" | "insights" | "followUps" | "responseKind" | "routingExplanation" | "sqlLogic"> | null;

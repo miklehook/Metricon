@@ -52,7 +52,7 @@ function compactRows(rows: Array<Record<string, unknown>>) {
 function parseSession(row: StoredSessionRow): ChatSessionMemory {
   return {
     sessionId: row.session_id,
-    recentMessages: parseJson<ChatMessage[]>(row.recent_messages_json, []).slice(-12),
+    recentMessages: parseJson<ChatMessage[]>(row.recent_messages_json, []),
     lastQuestion: row.last_question || "",
     lastAnswerSummary: row.last_answer_summary || "",
     lastSearchBrief: parseJson<RequestRoute | null>(row.last_search_brief_json, null),
@@ -106,7 +106,7 @@ export async function saveChatSessionTurn(input: {
     ...(current?.recentMessages || []),
     { role: "user" as const, text: input.question.trim().slice(0, 1500) },
     { role: "agent" as const, text: input.answerSummary.trim().slice(0, 2000) },
-  ].slice(-12);
+  ];
   const rows = preserve ? current?.lastRows || [] : compactRows(input.rows || []);
   const routePlan = preserve ? current?.lastSearchBrief || null : input.routePlan || null;
   const sourceIds = preserve ? current?.lastSourceIds || [] : (input.sourceIds || []).slice(0, 6);

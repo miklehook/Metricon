@@ -36,7 +36,7 @@ function isPrismResponse(value: unknown): value is DashboardAnalysis | PrismClar
   return isDashboardAnalysis(value) || isPrismClarification(value);
 }
 
-function clarificationAnalysis(question: string, reason: string, attempts: number): DashboardAnalysis {
+function clarificationAnalysis(question: string, reason: string, attempts: number, contextMessageCount = 0): DashboardAnalysis {
   return {
     intent: "overview",
     confidence: "low",
@@ -55,6 +55,7 @@ function clarificationAnalysis(question: string, reason: string, attempts: numbe
     clarificationQuestion: question,
     prismAttempts: attempts,
     prismRecovered: false,
+    prismContextMessageCount: contextMessageCount,
   };
 }
 
@@ -92,11 +93,13 @@ export async function createPrismAnalysis(input: {
   knowledge: string;
 }) {
   const { rows, ...handoffContext } = input.handoff;
+  const contextMessageCount = input.handoff.conversationHistory.length;
   if (!rows.length) {
     return clarificationAnalysis(
       "Уточните, по какому показателю и периоду нужно выполнить анализ — текущий результат не содержит строк.",
       "CIPHER или источник не вернул ни одной строки для выбранных условий.",
       0,
+      contextMessageCount,
     );
   }
   if (input.handoff.presentation === "chart" && !hasNumericValue(rows)) {
@@ -104,6 +107,7 @@ export async function createPrismAnalysis(input: {
       "Какой числовой показатель нужно отобразить на диаграмме? В текущем результате есть только категориальные значения.",
       "Для диаграммы PRISM не получил ни одного числового значения.",
       0,
+      contextMessageCount,
     );
   }
   const chartDirective = input.handoff.presentation === "chart"
@@ -114,6 +118,8 @@ export async function createPrismAnalysis(input: {
 ${prismRules}
 
 ${input.knowledge}
+
+История диалога в conversationHistory дана в хронологическом порядке и является обязательным контекстом. Учитывай все предыдущие вопросы и ответы при трактовке местоимений, сравнений, выбранных периодов, фильтров и формата ответа. Текущий question имеет приоритет. Не принимай прошлые предположения агента за факты, если они не подтверждены текущими строками данных.
 
 Структура: {"intent":"overview|trend|comparison|composition|anomaly|drivers|correlation|distribution|forecast|recommendation|data_quality","confidence":"high|medium|low","usedColumns":["string"],"limitations":["string"],"viewMode":"chart|text","title":"string","summary":"string","metrics":[{"label":"string","value":"string","change":"string","direction":"up|down|neutral"}],"charts":[{"title":"string","type":"bar|line|area|donut|scatter|histogram","labels":["string"],"datasets":[{"label":"string","values":[0]}],"xValues":[0],"reason":"string"}],"insights":[{"title":"string","description":"string","priority":"high|medium|low"}],"followUps":["string"]}.
 
@@ -135,11 +141,12 @@ ${chartDirective}`;
       "Уточните ключевой показатель, период и желаемый разрез анализа — PRISM не смог надёжно подготовить ответ.",
       "PRISM дважды получил ошибку или некорректную структуру и остановился без выдумывания результата.",
       execution.attempts,
+      contextMessageCount,
     );
   }
   if (isPrismClarification(execution.value)) {
-    return clarificationAnalysis(execution.value.clarificationQuestion, execution.value.reason, execution.attempts);
+    return clarificationAnalysis(execution.value.clarificationQuestion, execution.value.reason, execution.attempts, contextMessageCount);
   }
   const result = input.handoff.presentation === "chart" ? execution.value : { ...execution.value, viewMode: "text" as const, charts: [] };
-  return { ...result, prismAttempts: execution.attempts, prismRecovered: execution.attempts > 1 };
+  return { ...result, prismAttempts: execution.attempts, prismRecovered: execution.attempts > 1, prismContextMessageCount: contextMessageCount };
 }

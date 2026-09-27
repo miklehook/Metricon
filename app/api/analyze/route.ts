@@ -179,6 +179,10 @@ export async function POST(request: Request) {
       rows,
       resultRowCount: rows.length,
       sqlPlan,
+      conversationHistory: [
+        ...(sessionMemory?.recentMessages || []),
+        { role: "user", text: question },
+      ],
     });
     const prismResult = await createPrismAnalysis({ apiKey, handoff, knowledge });
     const previousSqlPlan = reusedPreviousResult && sessionMemory?.lastSql ? {
@@ -209,8 +213,8 @@ export async function POST(request: Request) {
         trace("prism", "completed", prismResult.needsClarification
           ? `Данных недостаточно для надёжного вывода. PRISM запросил уточнение${prismResult.prismAttempts ? ` после ${prismResult.prismAttempts} попыток` : " до построения диаграммы"}.`
           : prismResult.prismRecovered
-            ? `Первая попытка завершилась ошибкой, повторный запуск успешен. ${prismResult.viewMode === "chart" ? `Выбрано диаграмм: ${prismResult.charts.length}.` : "Подготовлен текстовый ответ."}`
-            : prismResult.viewMode === "chart" ? `Выбрано диаграмм: ${prismResult.charts.length}. Сформирован текстовый инсайт.` : "Выбран текстовый ответ без лишней диаграммы."),
+            ? `Первая попытка завершилась ошибкой, повторный запуск успешен. Учтено сообщений диалога: ${prismResult.prismContextMessageCount || 0}. ${prismResult.viewMode === "chart" ? `Выбрано диаграмм: ${prismResult.charts.length}.` : "Подготовлен текстовый ответ."}`
+            : prismResult.viewMode === "chart" ? `Учтено сообщений диалога: ${prismResult.prismContextMessageCount || 0}. Выбрано диаграмм: ${prismResult.charts.length}. Сформирован текстовый инсайт.` : `Учтено сообщений диалога: ${prismResult.prismContextMessageCount || 0}. Выбран текстовый ответ без лишней диаграммы.`),
       ],
     };
     await saveChatSessionTurn({

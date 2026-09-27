@@ -46,6 +46,7 @@ type Analysis = {
   clarificationQuestion?: string;
   prismAttempts?: number;
   prismRecovered?: boolean;
+  prismContextMessageCount?: number;
 };
 
 type AgentMessage = {
