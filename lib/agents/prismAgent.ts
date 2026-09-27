@@ -62,7 +62,7 @@ ${chartDirective}`;
 Контекст передачи: ${JSON.stringify(handoffContext)}
 Компактная выборка (${rows.length} строк): ${JSON.stringify(rows)}`;
   const result = await completeJson(input.apiKey, [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }], 1200, {
-    model: process.env.GROQ_PRISM_MODEL || process.env.GROQ_MODEL || "qwen/qwen3.6-27b",
+    model: process.env.GROQ_PRISM_MODEL || process.env.GROQ_MODEL || "qwen/qwen3.8-27b",
   });
   if (!isDashboardAnalysis(result)) throw new Error("PRISM вернул неполную структуру ответа");
   return input.handoff.presentation === "chart" ? result : { ...result, viewMode: "text" as const, charts: [] };

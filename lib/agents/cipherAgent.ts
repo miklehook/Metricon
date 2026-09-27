@@ -70,7 +70,7 @@ ${knowledge}
   const result = await completeJson(apiKey, [
     { role: "system", content: systemPrompt },
     { role: "user", content: `Исходный вопрос: ${question}` },
-  ], 700, { model: process.env.GROQ_CIPHER_MODEL || process.env.GROQ_MODEL || "qwen/qwen3.6-27b" });
+  ], 700, { model: process.env.GROQ_CIPHER_MODEL || process.env.GROQ_MODEL || "qwen/qwen3.8-27b" });
   if (!isSqlPlan(result)) throw new Error("CIPHER вернул неполный SQL-план");
   return { sql: validateReadOnlySql(result.sql, tableNames), explanation: result.explanation, logicSteps: normalizeLogicSteps(result.logicSteps, result.explanation) };
 }

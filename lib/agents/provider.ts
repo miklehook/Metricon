@@ -2,7 +2,7 @@ type CompletionPayload = { choices?: Array<{ message?: { content?: string } }>; 
 type ProviderOptions = { model?: string };
 type RateState = { remainingTokens: number | null; resetAt: number };
 
-const DEFAULT_MODEL = "qwen/qwen3.6-27b";
+const DEFAULT_MODEL = "qwen/qwen3.8-27b";
 const MAX_ATTEMPTS = 4;
 const modelQueues = new Map<string, Promise<void>>();
 const rateStates = new Map<string, RateState>();

@@ -42,10 +42,10 @@ npm run dev
 
 ```dotenv
 GROQ_API_KEY=your_api_key
-GROQ_MODEL=qwen/qwen3.6-27b
+GROQ_MODEL=qwen/qwen3.8-27b
 GROQ_NEXUS_MODEL=openai/gpt-oss-20b
-GROQ_CIPHER_MODEL=qwen/qwen3.6-27b
-GROQ_PRISM_MODEL=qwen/qwen3.6-27b
+GROQ_CIPHER_MODEL=qwen/qwen3.8-27b
+GROQ_PRISM_MODEL=qwen/qwen3.8-27b
 ```
 
 Приложение откроется на `http://localhost:3000`.
